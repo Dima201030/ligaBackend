@@ -178,21 +178,22 @@ func (q *Queries) GetFileByID(ctx context.Context, id pgtype.UUID) (File, error)
 
 const setEventCover = `-- name: SetEventCover :one
 UPDATE club_events
-SET cover_file_id = $2,
-    cover_url = $3,
+SET cover_file_id = $3,
+    cover_url = $4,
     updated_at = now()
-WHERE id = $1
+WHERE club_id = $1 AND id = $2
 RETURNING id, club_id, slug, title, kind, description, starts_at, location, cover_url, cover_file_id, seats_left, status, created_by, created_at, updated_at
 `
 
 type SetEventCoverParams struct {
+	ClubID      pgtype.UUID
 	ID          pgtype.UUID
 	CoverFileID pgtype.UUID
 	CoverUrl    pgtype.Text
 }
 
 func (q *Queries) SetEventCover(ctx context.Context, arg SetEventCoverParams) (ClubEvent, error) {
-	row := q.db.QueryRow(ctx, setEventCover, arg.ID, arg.CoverFileID, arg.CoverUrl)
+	row := q.db.QueryRow(ctx, setEventCover, arg.ClubID, arg.ID, arg.CoverFileID, arg.CoverUrl)
 	var i ClubEvent
 	err := row.Scan(
 		&i.ID,
@@ -216,21 +217,22 @@ func (q *Queries) SetEventCover(ctx context.Context, arg SetEventCoverParams) (C
 
 const setNewsCover = `-- name: SetNewsCover :one
 UPDATE news_posts
-SET cover_file_id = $2,
-    cover_url = $3,
+SET cover_file_id = $3,
+    cover_url = $4,
     updated_at = now()
-WHERE id = $1
+WHERE club_id = $1 AND id = $2
 RETURNING id, club_id, slug, title, excerpt, body_json, cover_url, cover_file_id, tag, author_name, author_id, status, published_at, reading_time, created_at, updated_at
 `
 
 type SetNewsCoverParams struct {
+	ClubID      pgtype.UUID
 	ID          pgtype.UUID
 	CoverFileID pgtype.UUID
 	CoverUrl    pgtype.Text
 }
 
 func (q *Queries) SetNewsCover(ctx context.Context, arg SetNewsCoverParams) (NewsPost, error) {
-	row := q.db.QueryRow(ctx, setNewsCover, arg.ID, arg.CoverFileID, arg.CoverUrl)
+	row := q.db.QueryRow(ctx, setNewsCover, arg.ClubID, arg.ID, arg.CoverFileID, arg.CoverUrl)
 	var i NewsPost
 	err := row.Scan(
 		&i.ID,
@@ -255,21 +257,22 @@ func (q *Queries) SetNewsCover(ctx context.Context, arg SetNewsCoverParams) (New
 
 const setProfileAvatar = `-- name: SetProfileAvatar :one
 UPDATE profiles
-SET avatar_file_id = $2,
-    avatar_url = $3,
+SET avatar_file_id = $3,
+    avatar_url = $4,
     updated_at = now()
-WHERE user_id = $1
+WHERE user_id = $1 AND club_id = $2
 RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type SetProfileAvatarParams struct {
 	UserID       pgtype.UUID
+	ClubID       pgtype.UUID
 	AvatarFileID pgtype.UUID
 	AvatarUrl    pgtype.Text
 }
 
 func (q *Queries) SetProfileAvatar(ctx context.Context, arg SetProfileAvatarParams) (Profile, error) {
-	row := q.db.QueryRow(ctx, setProfileAvatar, arg.UserID, arg.AvatarFileID, arg.AvatarUrl)
+	row := q.db.QueryRow(ctx, setProfileAvatar, arg.UserID, arg.ClubID, arg.AvatarFileID, arg.AvatarUrl)
 	var i Profile
 	err := row.Scan(
 		&i.UserID,
