@@ -9,6 +9,8 @@ Go API платформы Pairly (D-017). Uploads (covers/avatars) + SMTP-worker
 - PostgreSQL 17
 - chi, pgx, sqlc, goose
 - Argon2id + AES-256-GCM (`internal/crypto`)
+- Hybrid PQC TLS — на nginx (ligaMPushkin `docs/PQC.md`); app crypto не мигрируем на ML-KEM/ML-DSA
+- Ротация `APP_ENCRYPTION_KEY`: `docs/KEY-ROTATION.md`
 
 ## Быстрый старт
 
