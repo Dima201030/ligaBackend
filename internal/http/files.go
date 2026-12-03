@@ -204,7 +204,8 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 		return
 	}
 
-	if kind == "tournament" {
+	switch kind {
+	case "tournament":
 		if _, err := s.loadClubTournament(r, entityID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
@@ -213,6 +214,36 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
 			return
 		}
+	case "news":
+		if _, err := s.loadClubNews(r, entityID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "not_found", "Новость не найдена")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить новость")
+			return
+		}
+	case "event":
+		if _, err := s.loadClubEvent(r, entityID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "not_found", "Событие не найдено")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить событие")
+			return
+		}
+	case "avatar":
+		if _, err := s.loadClubProfile(r, entityID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "not_found", "Игрок не найден в этом клубе")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить игрока")
+			return
+		}
+	default:
+		writeError(w, http.StatusInternalServerError, "internal", "unknown attach kind")
+		return
 	}
 
 	fileRow, url, err := s.uploadAndCreate(r, actor.ID)
@@ -221,10 +252,11 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 		return
 	}
 
+	clubID := s.currentClubID(r)
 	switch kind {
 	case "tournament":
 		row, err := s.store.Queries.SetTournamentCover(r.Context(), sqlc.SetTournamentCoverParams{
-			ClubID:      s.currentClubID(r),
+			ClubID:      clubID,
 			ID:          entityID,
 			CoverFileID: fileRow.ID,
 			CoverUrl:    pgtype.Text{String: url, Valid: true},
@@ -243,6 +275,7 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 		})
 	case "news":
 		row, err := s.store.Queries.SetNewsCover(r.Context(), sqlc.SetNewsCoverParams{
+			ClubID:      clubID,
 			ID:          entityID,
 			CoverFileID: fileRow.ID,
 			CoverUrl:    pgtype.Text{String: url, Valid: true},
@@ -261,6 +294,7 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 		})
 	case "event":
 		row, err := s.store.Queries.SetEventCover(r.Context(), sqlc.SetEventCoverParams{
+			ClubID:      clubID,
 			ID:          entityID,
 			CoverFileID: fileRow.ID,
 			CoverUrl:    pgtype.Text{String: url, Valid: true},
@@ -280,6 +314,7 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 	case "avatar":
 		row, err := s.store.Queries.SetProfileAvatar(r.Context(), sqlc.SetProfileAvatarParams{
 			UserID:       entityID,
+			ClubID:       clubID,
 			AvatarFileID: fileRow.ID,
 			AvatarUrl:    pgtype.Text{String: url, Valid: true},
 		})

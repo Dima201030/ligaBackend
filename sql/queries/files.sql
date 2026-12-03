@@ -40,24 +40,24 @@ RETURNING *;
 
 -- name: SetNewsCover :one
 UPDATE news_posts
-SET cover_file_id = $2,
-    cover_url = $3,
+SET cover_file_id = $3,
+    cover_url = $4,
     updated_at = now()
-WHERE id = $1
+WHERE club_id = $1 AND id = $2
 RETURNING *;
 
 -- name: SetEventCover :one
 UPDATE club_events
-SET cover_file_id = $2,
-    cover_url = $3,
+SET cover_file_id = $3,
+    cover_url = $4,
     updated_at = now()
-WHERE id = $1
+WHERE club_id = $1 AND id = $2
 RETURNING *;
 
 -- name: SetProfileAvatar :one
 UPDATE profiles
-SET avatar_file_id = $2,
-    avatar_url = $3,
+SET avatar_file_id = $3,
+    avatar_url = $4,
     updated_at = now()
-WHERE user_id = $1
+WHERE user_id = $1 AND club_id = $2
 RETURNING *;

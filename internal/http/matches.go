@@ -389,6 +389,18 @@ func (s *Server) handleListOrganizerTournamentMatches(w http.ResponseWriter, r *
 	writeJSON(w, http.StatusOK, map[string]any{"matches": list})
 }
 
+func (s *Server) writeOrganizerMatchAccessError(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "not_found", "Матч не найден")
+		return true
+	}
+	writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить матч")
+	return true
+}
+
 func (s *Server) handleSubmitScore(w http.ResponseWriter, r *http.Request) {
 	actor := auth.UserFromContext(r.Context())
 	if actor == nil {
@@ -398,6 +410,9 @@ func (s *Server) handleSubmitScore(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
+		return
+	}
+	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
 		return
 	}
 	var body scoreRequest
@@ -448,6 +463,9 @@ func (s *Server) handleWalkover(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
 		return
 	}
+	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
+		return
+	}
 	var body walkoverRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
@@ -490,6 +508,9 @@ func (s *Server) handleRetireMatch(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
+		return
+	}
+	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
 		return
 	}
 	var body retireRequest
@@ -558,6 +579,9 @@ func (s *Server) handleDisqualifyMatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
 		return
 	}
+	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
+		return
+	}
 	var body disqualifyRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
@@ -602,6 +626,9 @@ func (s *Server) handleCancelMatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
 		return
 	}
+	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
+		return
+	}
 	var body cancelMatchRequest
 	_ = decodeJSON(r, &body)
 	updated, err := matches.Cancel(r.Context(), s.store, matches.CancelInput{
@@ -631,6 +658,9 @@ func (s *Server) handleUpdateMatchSchedule(w http.ResponseWriter, r *http.Reques
 	id, err := parseUUID(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
+		return
+	}
+	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
 		return
 	}
 	var body scheduleRequest

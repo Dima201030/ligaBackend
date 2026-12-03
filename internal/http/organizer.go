@@ -83,7 +83,15 @@ func (s *Server) handleApproveApplication(w http.ResponseWriter, r *http.Request
 	}
 	beforeProfile, err := q.GetProfileByUserID(ctx, id)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Заявка не найдена")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось подтвердить заявку")
+		return
+	}
+	if !s.sameClub(beforeProfile.ClubID, r) {
+		writeError(w, http.StatusNotFound, "not_found", "Заявка не найдена в этом клубе")
 		return
 	}
 
@@ -182,6 +190,19 @@ func (s *Server) handleRejectApplication(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось отклонить заявку")
+		return
+	}
+	beforeProfile, err := q.GetProfileByUserID(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Заявка не найдена")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось отклонить заявку")
+		return
+	}
+	if !s.sameClub(beforeProfile.ClubID, r) {
+		writeError(w, http.StatusNotFound, "not_found", "Заявка не найдена в этом клубе")
 		return
 	}
 

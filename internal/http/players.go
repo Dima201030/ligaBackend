@@ -145,6 +145,22 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+	if req.AvatarURL != nil {
+		u := strings.TrimSpace(*req.AvatarURL)
+		if u != "" && !strings.HasPrefix(u, "/api/files/") {
+			writeError(w, http.StatusBadRequest, "validation", "avatar_url должен указывать на загруженный файл")
+			return
+		}
+	}
+
+	if _, err := s.loadClubProfile(r, id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Игрок не найден в этом клубе")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить игрока")
+		return
+	}
 
 	prof, err := s.store.Queries.UpdateProfilePublic(r.Context(), sqlc.UpdateProfilePublicParams{
 		UserID:       id,

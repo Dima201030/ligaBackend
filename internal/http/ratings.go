@@ -191,6 +191,14 @@ func (s *Server) handleManualRating(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный player_id")
 		return
 	}
+	if _, err := s.loadClubProfile(r, playerID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Игрок не найден в этом клубе")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось скорректировать рейтинг")
+		return
+	}
 	season := int32(req.Season)
 	if season == 0 {
 		season = int32(time.Now().Year())

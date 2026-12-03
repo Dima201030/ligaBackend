@@ -186,6 +186,28 @@ func (s *Server) loadClubEvent(r *http.Request, id pgtype.UUID) (sqlc.ClubEvent,
 	})
 }
 
+// loadClubProfile returns a profile only when it belongs to the request club tenant.
+func (s *Server) loadClubProfile(r *http.Request, userID pgtype.UUID) (sqlc.Profile, error) {
+	prof, err := s.store.Queries.GetProfileByUserID(r.Context(), userID)
+	if err != nil {
+		return prof, err
+	}
+	if !s.sameClub(prof.ClubID, r) {
+		return sqlc.Profile{}, pgx.ErrNoRows
+	}
+	return prof, nil
+}
+
+// requireOrganizerMatch ensures the match's tournament is manageable in this tenant.
+func (s *Server) requireOrganizerMatch(r *http.Request, matchID pgtype.UUID) error {
+	m, err := s.store.Queries.GetMatchByID(r.Context(), matchID)
+	if err != nil {
+		return err
+	}
+	_, err = s.loadClubTournament(r, m.TournamentID)
+	return err
+}
+
 func resolveClubSlug(r *http.Request, fallback string) string {
 	if h := clubs.NormalizeSlug(r.Header.Get("X-Club-Slug")); h != "" {
 		return h
