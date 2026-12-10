@@ -54,9 +54,9 @@ func NewWithOptions(opts Options) *Server {
 		}
 	}
 	s := &Server{
-		router:  chi.NewRouter(),
-		store:   opts.Store,
-		cfg:     opts.Cfg,
+		router: chi.NewRouter(),
+		store:  opts.Store,
+		cfg:    opts.Cfg,
 		// 20 failures / 15m per IP+email. Login only records failures (see handleLogin).
 		limiter: auth.NewRateLimiter(20, 15*time.Minute),
 		files:   fileStore,
@@ -185,6 +185,9 @@ func NewWithOptions(opts Options) *Server {
 			admin.Patch("/events/{id}", s.handleUpdateEvent)
 			admin.Put("/pages/{slug}", s.handleUpsertPage)
 			admin.Post("/news/{id}/cover", s.handleAttachNewsCover)
+			admin.Delete("/news/{id}/cover", s.handleClearNewsCover)
+			admin.Post("/news/{id}/images", s.handleUploadNewsImage)
+			admin.Delete("/news/{id}/images/{imageID}", s.handleDeleteNewsImage)
 			admin.Post("/events/{id}/cover", s.handleAttachEventCover)
 			admin.Get("/analytics/summary", s.handleOrganizerAnalyticsSummary)
 		})

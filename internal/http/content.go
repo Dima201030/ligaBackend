@@ -21,19 +21,20 @@ import (
 )
 
 type newsJSON struct {
-	ID           string   `json:"id"`
-	Slug         string   `json:"slug"`
-	Title        string   `json:"title"`
-	Excerpt      string   `json:"excerpt"`
-	Body         []string `json:"body"`
-	CoverURL     *string  `json:"cover_url,omitempty"`
-	Tag          string   `json:"tag"`
-	Author       string   `json:"author"`
-	Status       string   `json:"status"`
-	PublishedAt  *string  `json:"published_at,omitempty"`
-	ReadingTime  int32    `json:"reading_time"`
-	CreatedAt    string   `json:"created_at,omitempty"`
-	UpdatedAt    string   `json:"updated_at,omitempty"`
+	ID          string          `json:"id"`
+	Slug        string          `json:"slug"`
+	Title       string          `json:"title"`
+	Excerpt     string          `json:"excerpt"`
+	Body        []string        `json:"body"`
+	CoverURL    *string         `json:"cover_url,omitempty"`
+	Images      []newsImageJSON `json:"images"`
+	Tag         string          `json:"tag"`
+	Author      string          `json:"author"`
+	Status      string          `json:"status"`
+	PublishedAt *string         `json:"published_at,omitempty"`
+	ReadingTime int32           `json:"reading_time"`
+	CreatedAt   string          `json:"created_at,omitempty"`
+	UpdatedAt   string          `json:"updated_at,omitempty"`
 }
 
 type eventJSON struct {
@@ -106,8 +107,8 @@ func (s *Server) handleListPublicNews(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 20, 1, 100)
 	offset := queryInt(r, "offset", 0, 0, 100000)
 	rows, err := s.store.Queries.ListPublishedNews(r.Context(), sqlc.ListPublishedNewsParams{
-		
-		ClubID: s.currentClubID(r),Tag:         optionalText(tag),
+
+		ClubID: s.currentClubID(r), Tag: optionalText(tag),
 		LimitCount:  int32(limit),
 		OffsetCount: int32(offset),
 	})
@@ -117,7 +118,7 @@ func (s *Server) handleListPublicNews(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]newsJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, newsFromRow(row))
+		out = append(out, s.newsWithImages(r, row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"news": out})
 }
@@ -137,7 +138,7 @@ func (s *Server) handleGetPublicNews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Новость не найдена")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"news": newsFromRow(row)})
+	writeJSON(w, http.StatusOK, map[string]any{"news": s.newsWithImages(r, row)})
 }
 
 func (s *Server) handleListOrganizerNews(w http.ResponseWriter, r *http.Request) {
@@ -145,8 +146,8 @@ func (s *Server) handleListOrganizerNews(w http.ResponseWriter, r *http.Request)
 	limit := queryInt(r, "limit", 50, 1, 200)
 	offset := queryInt(r, "offset", 0, 0, 100000)
 	rows, err := s.store.Queries.ListOrganizerNews(r.Context(), sqlc.ListOrganizerNewsParams{
-		
-		ClubID: s.currentClubID(r),Status:      optionalText(status),
+
+		ClubID: s.currentClubID(r), Status: optionalText(status),
 		LimitCount:  int32(limit),
 		OffsetCount: int32(offset),
 	})
@@ -156,7 +157,7 @@ func (s *Server) handleListOrganizerNews(w http.ResponseWriter, r *http.Request)
 	}
 	out := make([]newsJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, newsFromRow(row))
+		out = append(out, s.newsWithImages(r, row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"news": out})
 }
@@ -201,7 +202,7 @@ func (s *Server) handleCreateNews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать новость")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"news": newsFromRow(row)})
+	writeJSON(w, http.StatusCreated, map[string]any{"news": s.newsWithImages(r, row)})
 }
 
 func (s *Server) handleUpdateNews(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +235,7 @@ func (s *Server) handleUpdateNews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить новость")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"news": newsFromRow(row)})
+	writeJSON(w, http.StatusOK, map[string]any{"news": s.newsWithImages(r, row)})
 }
 
 func (s *Server) handleListPublicEvents(w http.ResponseWriter, r *http.Request) {
@@ -242,8 +243,8 @@ func (s *Server) handleListPublicEvents(w http.ResponseWriter, r *http.Request) 
 	limit := queryInt(r, "limit", 50, 1, 200)
 	offset := queryInt(r, "offset", 0, 0, 100000)
 	rows, err := s.store.Queries.ListPublishedEvents(r.Context(), sqlc.ListPublishedEventsParams{
-		
-		ClubID: s.currentClubID(r),Kind:        optionalText(kind),
+
+		ClubID: s.currentClubID(r), Kind: optionalText(kind),
 		LimitCount:  int32(limit),
 		OffsetCount: int32(offset),
 	})
@@ -281,8 +282,8 @@ func (s *Server) handleListOrganizerEvents(w http.ResponseWriter, r *http.Reques
 	limit := queryInt(r, "limit", 50, 1, 200)
 	offset := queryInt(r, "offset", 0, 0, 100000)
 	rows, err := s.store.Queries.ListOrganizerEvents(r.Context(), sqlc.ListOrganizerEventsParams{
-		
-		ClubID: s.currentClubID(r),Status:      optionalText(status),
+
+		ClubID: s.currentClubID(r), Status: optionalText(status),
 		LimitCount:  int32(limit),
 		OffsetCount: int32(offset),
 	})
@@ -417,8 +418,8 @@ func (s *Server) handleUpsertPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row, err := s.store.Queries.UpsertPage(r.Context(), sqlc.UpsertPageParams{
-		
-		ClubID: s.currentClubID(r),Slug:         slug,
+
+		ClubID: s.currentClubID(r), Slug: slug,
 		Title:        title,
 		BodyMarkdown: bodyMarkdown,
 		UpdatedBy:    actor.ID,
@@ -434,16 +435,16 @@ func (s *Server) buildNewsCreate(r *http.Request, actor *auth.SessionUser, req n
 	title := strings.TrimSpace(req.Title)
 	if utf8.RuneCountInString(title) < contentTitleMin {
 		return sqlc.CreateNewsPostParams{
-		ClubID: s.currentClubID(r),}, errors.New("Заголовок слишком короткий")
+			ClubID: s.currentClubID(r)}, errors.New("Заголовок слишком короткий")
 	}
 	if utf8.RuneCountInString(title) > contentTitleMax {
 		return sqlc.CreateNewsPostParams{
-		ClubID: s.currentClubID(r),}, errors.New("Заголовок слишком длинный — максимум 120 символов")
+			ClubID: s.currentClubID(r)}, errors.New("Заголовок слишком длинный — максимум 120 символов")
 	}
 	excerpt := strings.TrimSpace(req.Excerpt)
 	if utf8.RuneCountInString(excerpt) > newsExcerptMax {
 		return sqlc.CreateNewsPostParams{
-		ClubID: s.currentClubID(r),}, errors.New("Лид слишком длинный — максимум 500 символов")
+			ClubID: s.currentClubID(r)}, errors.New("Лид слишком длинный — максимум 500 символов")
 	}
 	slug := strings.TrimSpace(req.Slug)
 	if slug == "" {
@@ -453,12 +454,12 @@ func (s *Server) buildNewsCreate(r *http.Request, actor *auth.SessionUser, req n
 	status, err := parseContentStatus(req.Status, sqlc.ContentStatusDraft)
 	if err != nil {
 		return sqlc.CreateNewsPostParams{
-		ClubID: s.currentClubID(r),}, err
+			ClubID: s.currentClubID(r)}, err
 	}
 	body := normalizeBody(req.Body)
 	if err := validateNewsBody(body); err != nil {
 		return sqlc.CreateNewsPostParams{
-		ClubID: s.currentClubID(r),}, err
+			ClubID: s.currentClubID(r)}, err
 	}
 	bodyJSON, _ := json.Marshal(body)
 	author := strings.TrimSpace(req.AuthorName)
@@ -468,12 +469,12 @@ func (s *Server) buildNewsCreate(r *http.Request, actor *auth.SessionUser, req n
 	publishedAt, err := resolvePublishedAt(status, req.PublishedAt, pgtype.Timestamptz{})
 	if err != nil {
 		return sqlc.CreateNewsPostParams{
-		ClubID: s.currentClubID(r),}, err
+			ClubID: s.currentClubID(r)}, err
 	}
 	cover := optionalTextPtr(req.CoverURL)
 	return sqlc.CreateNewsPostParams{
-		
-		ClubID: s.currentClubID(r),Slug:        slug,
+
+		ClubID: s.currentClubID(r), Slug: slug,
 		Title:       title,
 		Excerpt:     excerpt,
 		BodyJson:    bodyJSON,
@@ -555,21 +556,21 @@ func (s *Server) buildEventCreate(r *http.Request, actor *auth.SessionUser, req 
 	title := strings.TrimSpace(req.Title)
 	if utf8.RuneCountInString(title) < contentTitleMin {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("Заголовок слишком короткий")
+			ClubID: s.currentClubID(r)}, errors.New("Заголовок слишком короткий")
 	}
 	if utf8.RuneCountInString(title) > contentTitleMax {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("Заголовок слишком длинный — максимум 120 символов")
+			ClubID: s.currentClubID(r)}, errors.New("Заголовок слишком длинный — максимум 120 символов")
 	}
 	description := strings.TrimSpace(req.Description)
 	if utf8.RuneCountInString(description) > eventDescriptionMax {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("Описание слишком длинное — максимум 4000 символов")
+			ClubID: s.currentClubID(r)}, errors.New("Описание слишком длинное — максимум 4000 символов")
 	}
 	location := strings.TrimSpace(req.Location)
 	if utf8.RuneCountInString(location) > eventLocationMax {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("Место слишком длинное — максимум 200 символов")
+			ClubID: s.currentClubID(r)}, errors.New("Место слишком длинное — максимум 200 символов")
 	}
 	slug := strings.TrimSpace(req.Slug)
 	if slug == "" {
@@ -579,37 +580,37 @@ func (s *Server) buildEventCreate(r *http.Request, actor *auth.SessionUser, req 
 	kind, err := parseEventKind(req.Kind)
 	if err != nil {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, err
+			ClubID: s.currentClubID(r)}, err
 	}
 	status, err := parseContentStatus(req.Status, sqlc.ContentStatusDraft)
 	if err != nil {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, err
+			ClubID: s.currentClubID(r)}, err
 	}
 	starts, err := time.Parse(time.RFC3339, strings.TrimSpace(req.StartsAt))
 	if err != nil {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("Некорректная дата starts_at")
+			ClubID: s.currentClubID(r)}, errors.New("Некорректная дата starts_at")
 	}
 	if starts.UTC().After(time.Now().UTC().AddDate(0, contentStartMaxAhead, 0)) {
 		return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("Дата события не может быть больше чем через 6 месяцев")
+			ClubID: s.currentClubID(r)}, errors.New("Дата события не может быть больше чем через 6 месяцев")
 	}
 	var seats pgtype.Int4
 	if req.SeatsLeft != nil {
 		if *req.SeatsLeft < 0 {
 			return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("seats_left не может быть отрицательным")
+				ClubID: s.currentClubID(r)}, errors.New("seats_left не может быть отрицательным")
 		}
 		if *req.SeatsLeft > eventSeatsMax {
 			return sqlc.CreateClubEventParams{
-		ClubID: s.currentClubID(r),}, errors.New("Число мест слишком большое — максимум 500")
+				ClubID: s.currentClubID(r)}, errors.New("Число мест слишком большое — максимум 500")
 		}
 		seats = pgtype.Int4{Int32: *req.SeatsLeft, Valid: true}
 	}
 	return sqlc.CreateClubEventParams{
-		
-		ClubID: s.currentClubID(r),Slug:        slug,
+
+		ClubID: s.currentClubID(r), Slug: slug,
 		Title:       title,
 		Kind:        kind,
 		Description: description,
@@ -712,6 +713,7 @@ func newsFromRow(row sqlc.NewsPost) newsJSON {
 		Author:      row.AuthorName,
 		Status:      string(row.Status),
 		ReadingTime: row.ReadingTime,
+		Images:      []newsImageJSON{},
 		CreatedAt:   formatTS(row.CreatedAt),
 		UpdatedAt:   formatTS(row.UpdatedAt),
 		CoverURL:    textPtr(row.CoverUrl),
