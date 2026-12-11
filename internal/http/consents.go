@@ -62,7 +62,7 @@ func (s *Server) handleListMyConsents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"consents": out,
+		"consents":         out,
 		"document_version": ConsentDocumentVersion,
 	})
 }

@@ -14,34 +14,34 @@ import (
 )
 
 type playerJSON struct {
-	ID                   string  `json:"id"`
-	Slug                 string  `json:"slug"`
-	FirstName            string  `json:"first_name"`
-	LastName             string  `json:"last_name"`
-	Level                string  `json:"level"`
-	Category             string  `json:"category"`
-	Gender               *string `json:"gender,omitempty"`
-	City                 string  `json:"city"`
-	Bio                  string  `json:"bio"`
-	AvatarURL            *string `json:"avatar_url,omitempty"`
-	Status               string  `json:"status"`
-	BirthDate            *string `json:"birth_date,omitempty"`
-	VerificationStatus   string  `json:"verification_status,omitempty"`
-	VerifiedAt           *string `json:"verified_at,omitempty"`
-	Rating               float64 `json:"rating"`
-	Points               int32   `json:"points"`
-	SinglesPoints        int32   `json:"singles_points"`
-	DoublesPoints        int32   `json:"doubles_points"`
-	MatchesPlayed        int32   `json:"matches_played"`
-	Wins                 int32   `json:"wins"`
-	Losses               int32   `json:"losses"`
-	Provisional          bool    `json:"provisional"`
-	Email                string  `json:"email,omitempty"`
-	Phone                *string `json:"phone,omitempty"`
-	UserStatus           string  `json:"user_status,omitempty"`
-	Role                 string  `json:"role,omitempty"`
-	MemberSince          string  `json:"member_since,omitempty"`
-	IsPlaceholder        bool    `json:"is_placeholder,omitempty"`
+	ID                 string  `json:"id"`
+	Slug               string  `json:"slug"`
+	FirstName          string  `json:"first_name"`
+	LastName           string  `json:"last_name"`
+	Level              string  `json:"level"`
+	Category           string  `json:"category"`
+	Gender             *string `json:"gender,omitempty"`
+	City               string  `json:"city"`
+	Bio                string  `json:"bio"`
+	AvatarURL          *string `json:"avatar_url,omitempty"`
+	Status             string  `json:"status"`
+	BirthDate          *string `json:"birth_date,omitempty"`
+	VerificationStatus string  `json:"verification_status,omitempty"`
+	VerifiedAt         *string `json:"verified_at,omitempty"`
+	Rating             float64 `json:"rating"`
+	Points             int32   `json:"points"`
+	SinglesPoints      int32   `json:"singles_points"`
+	DoublesPoints      int32   `json:"doubles_points"`
+	MatchesPlayed      int32   `json:"matches_played"`
+	Wins               int32   `json:"wins"`
+	Losses             int32   `json:"losses"`
+	Provisional        bool    `json:"provisional"`
+	Email              string  `json:"email,omitempty"`
+	Phone              *string `json:"phone,omitempty"`
+	UserStatus         string  `json:"user_status,omitempty"`
+	Role               string  `json:"role,omitempty"`
+	MemberSince        string  `json:"member_since,omitempty"`
+	IsPlaceholder      bool    `json:"is_placeholder,omitempty"`
 }
 
 func (s *Server) handleListPublicPlayers(w http.ResponseWriter, r *http.Request) {
@@ -51,8 +51,8 @@ func (s *Server) handleListPublicPlayers(w http.ResponseWriter, r *http.Request)
 	offset := queryInt(r, "offset", 0, 0, 100000)
 
 	rows, err := s.store.Queries.ListPublicPlayers(r.Context(), sqlc.ListPublicPlayersParams{
-		
-		ClubID: s.currentClubID(r),Category:    optionalText(category),
+
+		ClubID: s.currentClubID(r), Category: optionalText(category),
 		Query:       optionalText(query),
 		LimitCount:  int32(limit),
 		OffsetCount: int32(offset),
@@ -89,8 +89,8 @@ func (s *Server) handleListOrganizerPlayers(w http.ResponseWriter, r *http.Reque
 	offset := queryInt(r, "offset", 0, 0, 100000)
 
 	rows, err := s.store.Queries.ListOrganizerPlayers(r.Context(), sqlc.ListOrganizerPlayersParams{
-		
-		ClubID: s.currentClubID(r),UserStatus:  optionalText(status),
+
+		ClubID: s.currentClubID(r), UserStatus: optionalText(status),
 		Category:    optionalText(category),
 		LimitCount:  int32(limit),
 		OffsetCount: int32(offset),
@@ -181,14 +181,14 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"player": map[string]any{
-			"id":            uuidString(prof.UserID),
-			"slug":          prof.Slug,
-			"level":         prof.Level,
-			"status":        prof.PlayerStatus,
-			"rating":        prof.Rating,
-			"points":        prof.Points,
-			"city":          prof.City,
-			"bio":           prof.Bio,
+			"id":             uuidString(prof.UserID),
+			"slug":           prof.Slug,
+			"level":          prof.Level,
+			"status":         prof.PlayerStatus,
+			"rating":         prof.Rating,
+			"points":         prof.Points,
+			"city":           prof.City,
+			"bio":            prof.Bio,
 			"matches_played": prof.MatchesPlayed,
 		},
 	})

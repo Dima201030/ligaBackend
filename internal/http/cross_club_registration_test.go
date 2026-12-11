@@ -78,7 +78,7 @@ func TestPlatformTournamentsAndCrossClubRegister(t *testing.T) {
 		StartsAt:             pgtype.Timestamptz{Time: now.Add(48 * time.Hour), Valid: true},
 		RegistrationOpensAt:  pgtype.Timestamptz{Time: now.Add(-time.Hour), Valid: true},
 		RegistrationClosesAt: pgtype.Timestamptz{Time: now.Add(24 * time.Hour), Valid: true},
-		VenueName: "Court B", VenueCourts: 2, VenueSurface: sqlc.SurfaceTypeHard,
+		VenueName:            "Court B", VenueCourts: 2, VenueSurface: sqlc.SurfaceTypeHard,
 		EntryFee: 0, MaxParticipants: 16, Season: int32(now.Year()),
 	})
 	if err != nil {

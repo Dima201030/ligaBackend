@@ -15,11 +15,11 @@ import (
 )
 
 type clubJSON struct {
-	ID     string          `json:"id"`
-	Slug   string          `json:"slug"`
-	Name   string          `json:"name"`
-	City   string          `json:"city"`
-	Status string          `json:"status"`
+	ID       string          `json:"id"`
+	Slug     string          `json:"slug"`
+	Name     string          `json:"name"`
+	City     string          `json:"city"`
+	Status   string          `json:"status"`
 	Settings json.RawMessage `json:"settings,omitempty"`
 }
 
@@ -128,11 +128,11 @@ func (s *Server) handleMyClubs(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, map[string]any{
-			"club_id":   uuidString(row.ClubID),
-			"slug":      row.ClubSlug,
-			"name":      row.ClubName,
-			"status":    string(row.ClubStatus),
-			"role":      string(row.Role),
+			"club_id":           uuidString(row.ClubID),
+			"slug":              row.ClubSlug,
+			"name":              row.ClubName,
+			"status":            string(row.ClubStatus),
+			"role":              string(row.Role),
 			"membership_status": string(row.Status),
 		})
 	}

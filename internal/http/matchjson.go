@@ -9,14 +9,14 @@ import (
 )
 
 type matchSideJSON struct {
-	Side     int16    `json:"side"`
-	PlayerID *string  `json:"player_id,omitempty"`
-	PartnerID *string `json:"partner_id,omitempty"`
-	Seed     *int32   `json:"seed,omitempty"`
-	Label    *string  `json:"label,omitempty"`
-	IsBye    bool     `json:"is_bye"`
-	Player   *playerBriefJSON `json:"player,omitempty"`
-	Partner  *playerBriefJSON `json:"partner,omitempty"`
+	Side      int16            `json:"side"`
+	PlayerID  *string          `json:"player_id,omitempty"`
+	PartnerID *string          `json:"partner_id,omitempty"`
+	Seed      *int32           `json:"seed,omitempty"`
+	Label     *string          `json:"label,omitempty"`
+	IsBye     bool             `json:"is_bye"`
+	Player    *playerBriefJSON `json:"player,omitempty"`
+	Partner   *playerBriefJSON `json:"partner,omitempty"`
 }
 
 type matchJSON struct {

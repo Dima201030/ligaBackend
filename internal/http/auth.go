@@ -26,15 +26,15 @@ const (
 )
 
 type registerRequest struct {
-	FirstName           string `json:"first_name"`
-	LastName            string `json:"last_name"`
-	Email               string `json:"email"`
-	Password            string `json:"password"`
-	Phone               string `json:"phone"`
-	Level               string `json:"level"`
-	ConsentPDN          bool   `json:"consent_pdn"`
-	ConsentPublicProfile bool  `json:"consent_public_profile"`
-	ConsentMarketing    bool   `json:"consent_marketing"`
+	FirstName            string `json:"first_name"`
+	LastName             string `json:"last_name"`
+	Email                string `json:"email"`
+	Password             string `json:"password"`
+	Phone                string `json:"phone"`
+	Level                string `json:"level"`
+	ConsentPDN           bool   `json:"consent_pdn"`
+	ConsentPublicProfile bool   `json:"consent_public_profile"`
+	ConsentMarketing     bool   `json:"consent_marketing"`
 }
 
 type loginRequest struct {

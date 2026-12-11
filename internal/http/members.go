@@ -545,7 +545,7 @@ func (s *Server) handleDeleteClubMember(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"member":        memberFromGetRow(updated),
+		"member":         memberFromGetRow(updated),
 		"account_erased": eraseAccount,
 	})
 }

@@ -48,8 +48,8 @@ func (s *Server) handleListRankings(w http.ResponseWriter, r *http.Request) {
 	category := strings.TrimSpace(r.URL.Query().Get("category"))
 
 	rows, err := s.store.Queries.ListLatestRankings(r.Context(), sqlc.ListLatestRankingsParams{
-		
-		ClubID: s.currentClubID(r),Season:   season,
+
+		ClubID: s.currentClubID(r), Season: season,
 		Category: optionalText(category),
 	})
 	if err != nil {
@@ -59,8 +59,8 @@ func (s *Server) handleListRankings(w http.ResponseWriter, r *http.Request) {
 	if len(rows) == 0 {
 		// Fallback: live table from profiles until first snapshot.
 		players, err := s.store.Queries.ListPublicPlayers(r.Context(), sqlc.ListPublicPlayersParams{
-			
-		ClubID: s.currentClubID(r),Category:    optionalText(category),
+
+			ClubID: s.currentClubID(r), Category: optionalText(category),
 			Query:       pgtype.Text{},
 			LimitCount:  500,
 			OffsetCount: 0,
@@ -204,8 +204,8 @@ func (s *Server) handleManualRating(w http.ResponseWriter, r *http.Request) {
 		season = int32(time.Now().Year())
 	}
 	ev, err := rating.ApplyManual(r.Context(), s.store, rating.ManualInput{
-		
-		ClubID: s.currentClubID(r),PlayerID:    playerID,
+
+		ClubID: s.currentClubID(r), PlayerID: playerID,
 		Season:      season,
 		PointsDelta: req.PointsDelta,
 		RatingDelta: req.RatingDelta,

@@ -16,17 +16,17 @@ import (
 )
 
 type fileJSON struct {
-	ID           string  `json:"id"`
-	URL          string  `json:"url"`
-	Bucket       string  `json:"bucket"`
-	Path         string  `json:"path"`
-	OriginalName string  `json:"original_name"`
-	MIME         string  `json:"mime"`
-	Size         int64   `json:"size"`
-	Width        *int32  `json:"width,omitempty"`
-	Height       *int32  `json:"height,omitempty"`
-	Checksum     string  `json:"checksum"`
-	CreatedAt    string  `json:"created_at"`
+	ID           string `json:"id"`
+	URL          string `json:"url"`
+	Bucket       string `json:"bucket"`
+	Path         string `json:"path"`
+	OriginalName string `json:"original_name"`
+	MIME         string `json:"mime"`
+	Size         int64  `json:"size"`
+	Width        *int32 `json:"width,omitempty"`
+	Height       *int32 `json:"height,omitempty"`
+	Checksum     string `json:"checksum"`
+	CreatedAt    string `json:"created_at"`
 }
 
 func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
@@ -76,8 +76,8 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	row, err := s.store.Queries.CreateFile(r.Context(), sqlc.CreateFileParams{
-		
-		ClubID: s.currentClubID(r),Bucket:       meta.Bucket,
+
+		ClubID: s.currentClubID(r), Bucket: meta.Bucket,
 		Path:         meta.RelPath,
 		OriginalName: meta.OriginalName,
 		Mime:         meta.MIME,
@@ -361,8 +361,8 @@ func (s *Server) uploadAndCreate(r *http.Request, actorID pgtype.UUID) (sqlc.Fil
 		height = pgtype.Int4{Int32: int32(meta.Height), Valid: true}
 	}
 	row, err := s.store.Queries.CreateFile(r.Context(), sqlc.CreateFileParams{
-		
-		ClubID: s.currentClubID(r),Bucket:       meta.Bucket,
+
+		ClubID: s.currentClubID(r), Bucket: meta.Bucket,
 		Path:         meta.RelPath,
 		OriginalName: meta.OriginalName,
 		Mime:         meta.MIME,

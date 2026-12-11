@@ -192,18 +192,18 @@ func (s *Server) handleListPlaceholderPlayers(w http.ResponseWriter, r *http.Req
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, map[string]any{
-			"id":                   uuidString(row.ID),
-			"first_name":           row.FirstName,
-			"last_name":            row.LastName,
-			"slug":                 row.Slug,
-			"level":                row.Level,
-			"phone":                publicPhone(row.Phone),
-			"verification_status":  string(row.VerificationStatus),
-			"rating":               round1(row.Rating),
-			"points":               row.Points,
-			"user_status":          string(row.UserStatus),
-			"is_placeholder":       true,
-			"created_at":           formatTS(row.CreatedAt),
+			"id":                  uuidString(row.ID),
+			"first_name":          row.FirstName,
+			"last_name":           row.LastName,
+			"slug":                row.Slug,
+			"level":               row.Level,
+			"phone":               publicPhone(row.Phone),
+			"verification_status": string(row.VerificationStatus),
+			"rating":              round1(row.Rating),
+			"points":              row.Points,
+			"user_status":         string(row.UserStatus),
+			"is_placeholder":      true,
+			"created_at":          formatTS(row.CreatedAt),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"players": out})
