@@ -147,3 +147,16 @@ FROM team_tie_rubbers r
 JOIN team_ties t ON t.id = r.team_tie_id
 WHERE t.club_id = $1 AND t.tournament_id = $2
 ORDER BY r.team_tie_id, r.position;
+
+-- name: CountTeamRubberAssignmentsForPlayer :one
+SELECT count(*)::int AS count
+FROM team_tie_rubbers r
+JOIN team_ties t ON t.id = r.team_tie_id
+WHERE t.club_id = $1
+  AND t.tournament_id = $2
+  AND (
+    r.home_player_id = sqlc.arg(player_id)
+    OR r.home_partner_id = sqlc.arg(player_id)
+    OR r.away_player_id = sqlc.arg(player_id)
+    OR r.away_partner_id = sqlc.arg(player_id)
+  );

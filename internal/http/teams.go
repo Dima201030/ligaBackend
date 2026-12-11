@@ -441,6 +441,19 @@ func (s *Server) handleRemoveTeamMember(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusConflict, "is_captain", "Сначала назначьте другого капитана")
 		return
 	}
+	assigned, err := s.store.Queries.CountTeamRubberAssignmentsForPlayer(r.Context(), sqlc.CountTeamRubberAssignmentsForPlayerParams{
+		ClubID:       tour.ClubID,
+		TournamentID: tour.ID,
+		PlayerID:     playerID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить расстановку")
+		return
+	}
+	if assigned > 0 {
+		writeError(w, http.StatusConflict, "player_in_lineup", "Игрок уже назначен на мини-матчи. Сначала замените его в расстановке")
+		return
+	}
 	if err := s.store.Queries.RemoveTeamMember(r.Context(), sqlc.RemoveTeamMemberParams{
 		ClubID:   tour.ClubID,
 		TeamID:   team.ID,

@@ -24,6 +24,33 @@ func (q *Queries) CountOpenTeamTiesByTournament(ctx context.Context, tournamentI
 	return count, err
 }
 
+const countTeamRubberAssignmentsForPlayer = `-- name: CountTeamRubberAssignmentsForPlayer :one
+SELECT count(*)::int AS count
+FROM team_tie_rubbers r
+JOIN team_ties t ON t.id = r.team_tie_id
+WHERE t.club_id = $1
+  AND t.tournament_id = $2
+  AND (
+    r.home_player_id = $3
+    OR r.home_partner_id = $3
+    OR r.away_player_id = $3
+    OR r.away_partner_id = $3
+  )
+`
+
+type CountTeamRubberAssignmentsForPlayerParams struct {
+	ClubID       pgtype.UUID
+	TournamentID pgtype.UUID
+	PlayerID     pgtype.UUID
+}
+
+func (q *Queries) CountTeamRubberAssignmentsForPlayer(ctx context.Context, arg CountTeamRubberAssignmentsForPlayerParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countTeamRubberAssignmentsForPlayer, arg.ClubID, arg.TournamentID, arg.PlayerID)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countTeamTiesByTournament = `-- name: CountTeamTiesByTournament :one
 SELECT COUNT(*)::int AS count
 FROM team_ties
