@@ -1053,6 +1053,71 @@ type Session struct {
 	UserAgent     pgtype.Text
 }
 
+type Team struct {
+	ID           pgtype.UUID
+	ClubID       pgtype.UUID
+	TournamentID pgtype.UUID
+	Name         string
+	Seed         pgtype.Int4
+	CaptainID    pgtype.UUID
+	Status       string
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type TeamMember struct {
+	ID           pgtype.UUID
+	ClubID       pgtype.UUID
+	TournamentID pgtype.UUID
+	TeamID       pgtype.UUID
+	PlayerID     pgtype.UUID
+	Role         string
+	CreatedAt    pgtype.Timestamptz
+}
+
+type TeamTieRubber struct {
+	ID            pgtype.UUID
+	ClubID        pgtype.UUID
+	TeamTieID     pgtype.UUID
+	Position      int32
+	Kind          string
+	MatchID       pgtype.UUID
+	HomePlayerID  pgtype.UUID
+	HomePartnerID pgtype.UUID
+	AwayPlayerID  pgtype.UUID
+	AwayPartnerID pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type TeamTy struct {
+	ID             pgtype.UUID
+	ClubID         pgtype.UUID
+	TournamentID   pgtype.UUID
+	BracketKey     string
+	Stage          string
+	RoundIndex     int32
+	Position       int32
+	RoundLabel     string
+	HomeTeamID     pgtype.UUID
+	AwayTeamID     pgtype.UUID
+	Status         MatchStatus
+	ScheduledAt    pgtype.Timestamptz
+	Court          pgtype.Text
+	HomePoints     int32
+	AwayPoints     int32
+	WinnerTeamID   pgtype.UUID
+	NextTieID      pgtype.UUID
+	NextSlot       pgtype.Int2
+	LoserNextTieID pgtype.UUID
+	LoserNextSlot  pgtype.Int2
+	HomeLineupAt   pgtype.Timestamptz
+	AwayLineupAt   pgtype.Timestamptz
+	Version        int32
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type Tournament struct {
 	ID                   pgtype.UUID
 	ClubID               pgtype.UUID
@@ -1077,6 +1142,7 @@ type Tournament struct {
 	CoverUrl             pgtype.Text
 	CoverFileID          pgtype.UUID
 	Season               int32
+	TeamConfig           []byte
 	CreatedBy            pgtype.UUID
 	BracketStatus        BracketStatus
 	BracketPublishedAt   pgtype.Timestamptz

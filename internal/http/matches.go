@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -435,6 +436,9 @@ func (s *Server) handleSubmitScore(w http.ResponseWriter, r *http.Request) {
 		s.writeMatchMutationError(w, err)
 		return
 	}
+	if err := s.recalcTeamTie(r.Context(), outcome.Match.ID, actor.ID); err != nil {
+		log.Printf("recalc team tie: %v", err)
+	}
 	list, _ := s.loadMatchesByIDs(r, []pgtype.UUID{outcome.Match.ID})
 	resp := map[string]any{}
 	if len(list) == 0 {
@@ -481,6 +485,9 @@ func (s *Server) handleWalkover(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeMatchMutationError(w, err)
 		return
+	}
+	if err := s.recalcTeamTie(r.Context(), outcome.Match.ID, actor.ID); err != nil {
+		log.Printf("recalc team tie: %v", err)
 	}
 	list, _ := s.loadMatchesByIDs(r, []pgtype.UUID{outcome.Match.ID})
 	resp := map[string]any{}
@@ -551,6 +558,9 @@ func (s *Server) handleRetireMatch(w http.ResponseWriter, r *http.Request) {
 		s.writeMatchMutationError(w, err)
 		return
 	}
+	if err := s.recalcTeamTie(r.Context(), outcome.Match.ID, actor.ID); err != nil {
+		log.Printf("recalc team tie: %v", err)
+	}
 	list, _ := s.loadMatchesByIDs(r, []pgtype.UUID{outcome.Match.ID})
 	resp := map[string]any{}
 	if len(list) == 0 {
@@ -598,6 +608,9 @@ func (s *Server) handleDisqualifyMatch(w http.ResponseWriter, r *http.Request) {
 		s.writeMatchMutationError(w, err)
 		return
 	}
+	if err := s.recalcTeamTie(r.Context(), outcome.Match.ID, actor.ID); err != nil {
+		log.Printf("recalc team tie: %v", err)
+	}
 	list, _ := s.loadMatchesByIDs(r, []pgtype.UUID{outcome.Match.ID})
 	resp := map[string]any{}
 	if len(list) == 0 {
@@ -640,6 +653,9 @@ func (s *Server) handleCancelMatch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeMatchMutationError(w, err)
 		return
+	}
+	if err := s.recalcTeamTie(r.Context(), updated.ID, actor.ID); err != nil {
+		log.Printf("recalc team tie: %v", err)
 	}
 	list, _ := s.loadMatchesByIDs(r, []pgtype.UUID{updated.ID})
 	if len(list) == 0 {

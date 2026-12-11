@@ -282,6 +282,16 @@ func ApplyTournamentPointsTx(ctx context.Context, q *sqlc.Queries, in Tournament
 	if err != nil {
 		return 0, err
 	}
+	if in.Type == string(sqlc.TournamentTypeTeams) {
+		teamPlayers, err := q.ListTeamPlayerIDsByTournament(ctx, in.TournamentID)
+		if err != nil {
+			return 0, err
+		}
+		if len(teamPlayers) > 0 {
+			players = teamPlayers
+			participants = int32(len(teamPlayers))
+		}
+	}
 
 	var dePlaces map[string]int
 	if in.Format == string(sqlc.TournamentFormatDoubleElimination) {
@@ -318,7 +328,19 @@ func ApplyTournamentPointsTx(ctx context.Context, q *sqlc.Queries, in Tournament
 		}
 		var award AwardResult
 		var place int
-		if dePlaces != nil {
+		if in.Type == string(sqlc.TournamentTypeTeams) {
+			teamWins, err := q.GetPlayerTeamTieWins(ctx, sqlc.GetPlayerTeamTieWinsParams{
+				TournamentID: in.TournamentID,
+				PlayerID:     playerID,
+			})
+			if err != nil {
+				return 0, err
+			}
+			award = AwardResult{
+				Wins:         int(teamWins),
+				Disqualified: rawStats.Disqualified,
+			}
+		} else if dePlaces != nil {
 			place = dePlaces[uuidKey(playerID)]
 			award = AwardResult{
 				Wins:         PlaceToEquivalentWins(place),
@@ -409,9 +431,9 @@ func Snapshot(ctx context.Context, store *db.Store, clubID pgtype.UUID, season i
 	prevMap := map[string]int32{}
 	if err == nil && prevAt.Valid {
 		rows, err := q.ListPreviousPositions(ctx, sqlc.ListPreviousPositionsParams{
-			ClubID:        clubID,
-			Season:        season,
-			CalculatedAt:  prevAt,
+			ClubID:       clubID,
+			Season:       season,
+			CalculatedAt: prevAt,
 		})
 		if err != nil {
 			return time.Time{}, 0, err

@@ -17,7 +17,7 @@ SET cover_file_id = NULL,
     cover_url = NULL,
     updated_at = now()
 WHERE club_id = $1 AND id = $2
-RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
+RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
 `
 
 type ClearTournamentCoverParams struct {
@@ -52,6 +52,7 @@ func (q *Queries) ClearTournamentCover(ctx context.Context, arg ClearTournamentC
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -193,7 +194,12 @@ type SetEventCoverParams struct {
 }
 
 func (q *Queries) SetEventCover(ctx context.Context, arg SetEventCoverParams) (ClubEvent, error) {
-	row := q.db.QueryRow(ctx, setEventCover, arg.ClubID, arg.ID, arg.CoverFileID, arg.CoverUrl)
+	row := q.db.QueryRow(ctx, setEventCover,
+		arg.ClubID,
+		arg.ID,
+		arg.CoverFileID,
+		arg.CoverUrl,
+	)
 	var i ClubEvent
 	err := row.Scan(
 		&i.ID,
@@ -232,7 +238,12 @@ type SetNewsCoverParams struct {
 }
 
 func (q *Queries) SetNewsCover(ctx context.Context, arg SetNewsCoverParams) (NewsPost, error) {
-	row := q.db.QueryRow(ctx, setNewsCover, arg.ClubID, arg.ID, arg.CoverFileID, arg.CoverUrl)
+	row := q.db.QueryRow(ctx, setNewsCover,
+		arg.ClubID,
+		arg.ID,
+		arg.CoverFileID,
+		arg.CoverUrl,
+	)
 	var i NewsPost
 	err := row.Scan(
 		&i.ID,
@@ -272,7 +283,12 @@ type SetProfileAvatarParams struct {
 }
 
 func (q *Queries) SetProfileAvatar(ctx context.Context, arg SetProfileAvatarParams) (Profile, error) {
-	row := q.db.QueryRow(ctx, setProfileAvatar, arg.UserID, arg.ClubID, arg.AvatarFileID, arg.AvatarUrl)
+	row := q.db.QueryRow(ctx, setProfileAvatar,
+		arg.UserID,
+		arg.ClubID,
+		arg.AvatarFileID,
+		arg.AvatarUrl,
+	)
 	var i Profile
 	err := row.Scan(
 		&i.UserID,
@@ -311,7 +327,7 @@ SET cover_file_id = $3,
     cover_url = $4,
     updated_at = now()
 WHERE club_id = $1 AND id = $2
-RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
+RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
 `
 
 type SetTournamentCoverParams struct {
@@ -353,6 +369,7 @@ func (q *Queries) SetTournamentCover(ctx context.Context, arg SetTournamentCover
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,

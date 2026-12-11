@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -45,6 +46,7 @@ type tournamentJSON struct {
 	CoverURL             *string               `json:"cover_url,omitempty"`
 	Regulations          string                `json:"regulations"`
 	Season               int32                 `json:"season"`
+	TeamConfig           json.RawMessage       `json:"team_config,omitempty"`
 	Hidden               bool                  `json:"is_hidden"`
 	ConfirmedCount       *int32                `json:"confirmed_count,omitempty"`
 	WaitlistCount        *int32                `json:"waitlist_count,omitempty"`
@@ -114,6 +116,9 @@ func tournamentFromRow(t sqlc.Tournament, regulations string) tournamentJSON {
 		MaxParticipants: t.MaxParticipants,
 		Regulations:     regulations,
 		Season:          t.Season,
+	}
+	if len(t.TeamConfig) > 0 && string(t.TeamConfig) != "{}" {
+		out.TeamConfig = json.RawMessage(t.TeamConfig)
 	}
 	if t.EndsAt.Valid {
 		s := t.EndsAt.Time.UTC().Format(time.RFC3339)

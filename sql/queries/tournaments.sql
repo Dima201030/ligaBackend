@@ -3,12 +3,12 @@ INSERT INTO tournaments (
     club_id, slug, title, description, type, category, surface, format, status,
     starts_at, ends_at, registration_opens_at, registration_closes_at,
     venue_name, venue_address, venue_courts, venue_surface,
-    entry_fee, max_participants, cover_url, season, created_by
+    entry_fee, max_participants, cover_url, season, created_by, team_config
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13,
     $14, $15, $16, $17,
-    $18, $19, $20, $21, $22
+    $18, $19, $20, $21, $22, $23
 )
 RETURNING *;
 
@@ -33,6 +33,7 @@ UPDATE tournaments SET
     max_participants = $18,
     cover_url = $19,
     season = $20,
+    team_config = $21,
     updated_at = now()
 WHERE id = $1
 RETURNING *;

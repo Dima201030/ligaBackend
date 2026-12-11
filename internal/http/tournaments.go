@@ -19,6 +19,7 @@ import (
 	"github.com/Dima201030/ligaBackend/internal/limits"
 	"github.com/Dima201030/ligaBackend/internal/mail"
 	"github.com/Dima201030/ligaBackend/internal/rating"
+	"github.com/Dima201030/ligaBackend/internal/teams"
 	"github.com/Dima201030/ligaBackend/internal/tournaments"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -45,27 +46,28 @@ const (
 )
 
 type tournamentWriteRequest struct {
-	Title                string  `json:"title"`
-	Slug                 string  `json:"slug"`
-	Description          string  `json:"description"`
-	Type                 string  `json:"type"`
-	Category             string  `json:"category"`
-	Surface              string  `json:"surface"`
-	Format               string  `json:"format"`
-	Status               string  `json:"status"`
-	StartsAt             string  `json:"starts_at"`
-	EndsAt               *string `json:"ends_at"`
-	RegistrationOpensAt  string  `json:"registration_opens_at"`
-	RegistrationClosesAt string  `json:"registration_closes_at"`
-	VenueName            string  `json:"venue_name"`
-	VenueAddress         string  `json:"venue_address"`
-	VenueCourts          *int32  `json:"venue_courts"`
-	VenueSurface         string  `json:"venue_surface"`
-	EntryFee             *int32  `json:"entry_fee"`
-	MaxParticipants      *int32  `json:"max_participants"`
-	CoverURL             *string `json:"cover_url"`
-	Regulations          string  `json:"regulations"`
-	Season               *int32  `json:"season"`
+	Title                string          `json:"title"`
+	Slug                 string          `json:"slug"`
+	Description          string          `json:"description"`
+	Type                 string          `json:"type"`
+	Category             string          `json:"category"`
+	Surface              string          `json:"surface"`
+	Format               string          `json:"format"`
+	Status               string          `json:"status"`
+	StartsAt             string          `json:"starts_at"`
+	EndsAt               *string         `json:"ends_at"`
+	RegistrationOpensAt  string          `json:"registration_opens_at"`
+	RegistrationClosesAt string          `json:"registration_closes_at"`
+	VenueName            string          `json:"venue_name"`
+	VenueAddress         string          `json:"venue_address"`
+	VenueCourts          *int32          `json:"venue_courts"`
+	VenueSurface         string          `json:"venue_surface"`
+	EntryFee             *int32          `json:"entry_fee"`
+	MaxParticipants      *int32          `json:"max_participants"`
+	CoverURL             *string         `json:"cover_url"`
+	Regulations          string          `json:"regulations"`
+	Season               *int32          `json:"season"`
+	TeamConfig           json.RawMessage `json:"team_config"`
 	// Club on the tournament card (preferred over global current-club header).
 	ClubID   *string `json:"club_id"`
 	ClubSlug *string `json:"club_slug"`
@@ -805,6 +807,7 @@ func (s *Server) handleCreateTournament(w http.ResponseWriter, r *http.Request) 
 		CoverUrl:             parsed.coverURL,
 		Season:               parsed.season,
 		CreatedBy:            actor.ID,
+		TeamConfig:           parsed.teamConfig,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -951,6 +954,7 @@ func (s *Server) handleUpdateTournament(w http.ResponseWriter, r *http.Request) 
 		MaxParticipants:      parsed.maxParticipants,
 		CoverUrl:             parsed.coverURL,
 		Season:               parsed.season,
+		TeamConfig:           parsed.teamConfig,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить турнир")
@@ -1193,6 +1197,9 @@ func mergeTournamentWrite(req tournamentWriteRequest, before sqlc.Tournament) to
 	if strings.TrimSpace(out.VenueAddress) == "" {
 		out.VenueAddress = before.VenueAddress
 	}
+	if len(out.TeamConfig) == 0 && len(before.TeamConfig) > 0 {
+		out.TeamConfig = before.TeamConfig
+	}
 	if out.VenueCourts == nil {
 		v := before.VenueCourts
 		out.VenueCourts = &v
@@ -1241,6 +1248,7 @@ type parsedTournament struct {
 	coverURL        pgtype.Text
 	season          int32
 	regulations     string
+	teamConfig      []byte
 }
 
 func parseTournamentWrite(req tournamentWriteRequest, creating bool) (parsedTournament, string) {
@@ -1391,6 +1399,23 @@ func parseTournamentWrite(req tournamentWriteRequest, creating bool) (parsedTour
 		slug = tournaments.Slugify(slug)
 	}
 
+	teamConfig := []byte("{}")
+	if typ == sqlc.TournamentTypeTeams {
+		raw := []byte(req.TeamConfig)
+		if len(strings.TrimSpace(string(raw))) == 0 {
+			raw = []byte("{}")
+		}
+		cfg, err := teams.ParseConfig(raw)
+		if err != nil {
+			return parsedTournament{}, err.Error()
+		}
+		normalized, err := json.Marshal(cfg)
+		if err != nil {
+			return parsedTournament{}, "Не удалось сохранить регламент командного турнира"
+		}
+		teamConfig = normalized
+	}
+
 	return parsedTournament{
 		slug:            slug,
 		title:           title,
@@ -1413,6 +1438,7 @@ func parseTournamentWrite(req tournamentWriteRequest, creating bool) (parsedTour
 		coverURL:        cover,
 		season:          season,
 		regulations:     regulations,
+		teamConfig:      teamConfig,
 	}, ""
 }
 

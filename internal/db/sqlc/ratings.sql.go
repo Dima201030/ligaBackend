@@ -140,6 +140,30 @@ func (q *Queries) GetLatestRatingConfig(ctx context.Context, arg GetLatestRating
 	return i, err
 }
 
+const getPlayerTeamTieWins = `-- name: GetPlayerTeamTieWins :one
+SELECT COUNT(*)::int AS wins
+FROM team_members tm
+JOIN team_ties t
+  ON t.tournament_id = tm.tournament_id
+ AND (t.home_team_id = tm.team_id OR t.away_team_id = tm.team_id)
+WHERE tm.tournament_id = $1
+  AND tm.player_id = $2
+  AND t.status = 'completed'
+  AND t.winner_team_id = tm.team_id
+`
+
+type GetPlayerTeamTieWinsParams struct {
+	TournamentID pgtype.UUID
+	PlayerID     pgtype.UUID
+}
+
+func (q *Queries) GetPlayerTeamTieWins(ctx context.Context, arg GetPlayerTeamTieWinsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, getPlayerTeamTieWins, arg.TournamentID, arg.PlayerID)
+	var wins int32
+	err := row.Scan(&wins)
+	return wins, err
+}
+
 const getPlayerTournamentWinStats = `-- name: GetPlayerTournamentWinStats :one
 SELECT
     COUNT(*) FILTER (

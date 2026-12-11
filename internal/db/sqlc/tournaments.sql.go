@@ -17,7 +17,7 @@ SET status = 'completed',
     updated_at = now()
 WHERE id = $1
   AND status NOT IN ('completed', 'cancelled', 'draft')
-RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
+RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
 `
 
 func (q *Queries) CompleteTournamentIfActive(ctx context.Context, id pgtype.UUID) (Tournament, error) {
@@ -47,6 +47,7 @@ func (q *Queries) CompleteTournamentIfActive(ctx context.Context, id pgtype.UUID
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -77,14 +78,14 @@ INSERT INTO tournaments (
     club_id, slug, title, description, type, category, surface, format, status,
     starts_at, ends_at, registration_opens_at, registration_closes_at,
     venue_name, venue_address, venue_courts, venue_surface,
-    entry_fee, max_participants, cover_url, season, created_by
+    entry_fee, max_participants, cover_url, season, created_by, team_config
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13,
     $14, $15, $16, $17,
-    $18, $19, $20, $21, $22
+    $18, $19, $20, $21, $22, $23
 )
-RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
+RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
 `
 
 type CreateTournamentParams struct {
@@ -110,6 +111,7 @@ type CreateTournamentParams struct {
 	CoverUrl             pgtype.Text
 	Season               int32
 	CreatedBy            pgtype.UUID
+	TeamConfig           []byte
 }
 
 func (q *Queries) CreateTournament(ctx context.Context, arg CreateTournamentParams) (Tournament, error) {
@@ -136,6 +138,7 @@ func (q *Queries) CreateTournament(ctx context.Context, arg CreateTournamentPara
 		arg.CoverUrl,
 		arg.Season,
 		arg.CreatedBy,
+		arg.TeamConfig,
 	)
 	var i Tournament
 	err := row.Scan(
@@ -162,6 +165,7 @@ func (q *Queries) CreateTournament(ctx context.Context, arg CreateTournamentPara
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -212,7 +216,7 @@ func (q *Queries) CreateTournamentRuleVersion(ctx context.Context, arg CreateTou
 }
 
 const getTournamentByClubAndID = `-- name: GetTournamentByClubAndID :one
-SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE club_id = $1 AND id = $2
+SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE club_id = $1 AND id = $2
 `
 
 type GetTournamentByClubAndIDParams struct {
@@ -247,6 +251,7 @@ func (q *Queries) GetTournamentByClubAndID(ctx context.Context, arg GetTournamen
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -259,7 +264,7 @@ func (q *Queries) GetTournamentByClubAndID(ctx context.Context, arg GetTournamen
 }
 
 const getTournamentByID = `-- name: GetTournamentByID :one
-SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE id = $1
+SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE id = $1
 `
 
 func (q *Queries) GetTournamentByID(ctx context.Context, id pgtype.UUID) (Tournament, error) {
@@ -289,6 +294,7 @@ func (q *Queries) GetTournamentByID(ctx context.Context, id pgtype.UUID) (Tourna
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -301,7 +307,7 @@ func (q *Queries) GetTournamentByID(ctx context.Context, id pgtype.UUID) (Tourna
 }
 
 const getTournamentBySlug = `-- name: GetTournamentBySlug :one
-SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE club_id = $1 AND slug = $2
+SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE club_id = $1 AND slug = $2
 `
 
 type GetTournamentBySlugParams struct {
@@ -336,6 +342,7 @@ func (q *Queries) GetTournamentBySlug(ctx context.Context, arg GetTournamentBySl
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -388,7 +395,7 @@ func (q *Queries) LatestTournamentRuleVersion(ctx context.Context, tournamentID 
 }
 
 const listOrganizerTournaments = `-- name: ListOrganizerTournaments :many
-SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments
+SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments
 WHERE club_id = $1
 ORDER BY
     CASE status
@@ -438,6 +445,7 @@ func (q *Queries) ListOrganizerTournaments(ctx context.Context, clubID pgtype.UU
 			&i.CoverUrl,
 			&i.CoverFileID,
 			&i.Season,
+			&i.TeamConfig,
 			&i.CreatedBy,
 			&i.BracketStatus,
 			&i.BracketPublishedAt,
@@ -457,7 +465,7 @@ func (q *Queries) ListOrganizerTournaments(ctx context.Context, clubID pgtype.UU
 }
 
 const listOrganizerTournamentsForMember = `-- name: ListOrganizerTournamentsForMember :many
-SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
+SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.team_config, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
 FROM tournaments t
 JOIN clubs c ON c.id = t.club_id
 JOIN club_memberships m ON m.club_id = t.club_id
@@ -504,6 +512,7 @@ type ListOrganizerTournamentsForMemberRow struct {
 	CoverUrl             pgtype.Text
 	CoverFileID          pgtype.UUID
 	Season               int32
+	TeamConfig           []byte
 	CreatedBy            pgtype.UUID
 	BracketStatus        BracketStatus
 	BracketPublishedAt   pgtype.Timestamptz
@@ -549,6 +558,7 @@ func (q *Queries) ListOrganizerTournamentsForMember(ctx context.Context, userID 
 			&i.CoverUrl,
 			&i.CoverFileID,
 			&i.Season,
+			&i.TeamConfig,
 			&i.CreatedBy,
 			&i.BracketStatus,
 			&i.BracketPublishedAt,
@@ -570,7 +580,7 @@ func (q *Queries) ListOrganizerTournamentsForMember(ctx context.Context, userID 
 }
 
 const listOrganizerTournamentsPlatform = `-- name: ListOrganizerTournamentsPlatform :many
-SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
+SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.team_config, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
 FROM tournaments t
 JOIN clubs c ON c.id = t.club_id
 WHERE c.status = 'active'
@@ -613,6 +623,7 @@ type ListOrganizerTournamentsPlatformRow struct {
 	CoverUrl             pgtype.Text
 	CoverFileID          pgtype.UUID
 	Season               int32
+	TeamConfig           []byte
 	CreatedBy            pgtype.UUID
 	BracketStatus        BracketStatus
 	BracketPublishedAt   pgtype.Timestamptz
@@ -658,6 +669,7 @@ func (q *Queries) ListOrganizerTournamentsPlatform(ctx context.Context) ([]ListO
 			&i.CoverUrl,
 			&i.CoverFileID,
 			&i.Season,
+			&i.TeamConfig,
 			&i.CreatedBy,
 			&i.BracketStatus,
 			&i.BracketPublishedAt,
@@ -679,7 +691,7 @@ func (q *Queries) ListOrganizerTournamentsPlatform(ctx context.Context) ([]ListO
 }
 
 const listPlatformPublicTournaments = `-- name: ListPlatformPublicTournaments :many
-SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
+SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.team_config, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
 FROM tournaments t
 JOIN clubs c ON c.id = t.club_id
 WHERE t.status <> 'draft'
@@ -711,6 +723,7 @@ type ListPlatformPublicTournamentsRow struct {
 	CoverUrl             pgtype.Text
 	CoverFileID          pgtype.UUID
 	Season               int32
+	TeamConfig           []byte
 	CreatedBy            pgtype.UUID
 	BracketStatus        BracketStatus
 	BracketPublishedAt   pgtype.Timestamptz
@@ -755,6 +768,7 @@ func (q *Queries) ListPlatformPublicTournaments(ctx context.Context) ([]ListPlat
 			&i.CoverUrl,
 			&i.CoverFileID,
 			&i.Season,
+			&i.TeamConfig,
 			&i.CreatedBy,
 			&i.BracketStatus,
 			&i.BracketPublishedAt,
@@ -776,7 +790,7 @@ func (q *Queries) ListPlatformPublicTournaments(ctx context.Context) ([]ListPlat
 }
 
 const listPublicTournaments = `-- name: ListPublicTournaments :many
-SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments
+SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments
 WHERE club_id = $1
   AND status <> 'draft'
 ORDER BY starts_at ASC
@@ -815,6 +829,7 @@ func (q *Queries) ListPublicTournaments(ctx context.Context, clubID pgtype.UUID)
 			&i.CoverUrl,
 			&i.CoverFileID,
 			&i.Season,
+			&i.TeamConfig,
 			&i.CreatedBy,
 			&i.BracketStatus,
 			&i.BracketPublishedAt,
@@ -834,7 +849,7 @@ func (q *Queries) ListPublicTournaments(ctx context.Context, clubID pgtype.UUID)
 }
 
 const lockTournamentByID = `-- name: LockTournamentByID :one
-SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE id = $1 FOR UPDATE
+SELECT id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at FROM tournaments WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockTournamentByID(ctx context.Context, id pgtype.UUID) (Tournament, error) {
@@ -864,6 +879,7 @@ func (q *Queries) LockTournamentByID(ctx context.Context, id pgtype.UUID) (Tourn
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -886,7 +902,7 @@ WHERE id = $1
       'registration_closed',
       'scheduled'
   )
-RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
+RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
 `
 
 func (q *Queries) MarkTournamentLiveIfPending(ctx context.Context, id pgtype.UUID) (Tournament, error) {
@@ -916,6 +932,7 @@ func (q *Queries) MarkTournamentLiveIfPending(ctx context.Context, id pgtype.UUI
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,
@@ -997,9 +1014,10 @@ UPDATE tournaments SET
     max_participants = $18,
     cover_url = $19,
     season = $20,
+    team_config = $21,
     updated_at = now()
 WHERE id = $1
-RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
+RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
 `
 
 type UpdateTournamentParams struct {
@@ -1023,6 +1041,7 @@ type UpdateTournamentParams struct {
 	MaxParticipants      int32
 	CoverUrl             pgtype.Text
 	Season               int32
+	TeamConfig           []byte
 }
 
 func (q *Queries) UpdateTournament(ctx context.Context, arg UpdateTournamentParams) (Tournament, error) {
@@ -1047,6 +1066,7 @@ func (q *Queries) UpdateTournament(ctx context.Context, arg UpdateTournamentPara
 		arg.MaxParticipants,
 		arg.CoverUrl,
 		arg.Season,
+		arg.TeamConfig,
 	)
 	var i Tournament
 	err := row.Scan(
@@ -1073,6 +1093,7 @@ func (q *Queries) UpdateTournament(ctx context.Context, arg UpdateTournamentPara
 		&i.CoverUrl,
 		&i.CoverFileID,
 		&i.Season,
+		&i.TeamConfig,
 		&i.CreatedBy,
 		&i.BracketStatus,
 		&i.BracketPublishedAt,

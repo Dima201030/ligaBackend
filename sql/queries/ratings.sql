@@ -187,6 +187,17 @@ WHERE m.tournament_id = sqlc.arg(tournament_id)
   AND m.is_bye = false
   AND (ms.player_id = sqlc.arg(player_id) OR ms.partner_id = sqlc.arg(player_id));
 
+-- name: GetPlayerTeamTieWins :one
+SELECT COUNT(*)::int AS wins
+FROM team_members tm
+JOIN team_ties t
+  ON t.tournament_id = tm.tournament_id
+ AND (t.home_team_id = tm.team_id OR t.away_team_id = tm.team_id)
+WHERE tm.tournament_id = $1
+  AND tm.player_id = $2
+  AND t.status = 'completed'
+  AND t.winner_team_id = tm.team_id;
+
 -- name: CountConfirmedParticipants :one
 SELECT COUNT(*)::int AS count
 FROM registrations
