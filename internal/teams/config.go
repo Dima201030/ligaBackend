@@ -1,0 +1,215 @@
+// Package teams implements the team-tournament domain: match regulations,
+// team ties and mini-matches (rubbers).
+//
+// A team tie is two teams playing a regulation set of singles and doubles
+// rubbers. Each rubber is stored as a regular match, so scheduling, scoring
+// and Elo reuse the existing match pipeline.
+package teams
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// Rubber is one mini-match template inside a team tie.
+type Rubber struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+}
+
+// Config is the per-tournament regulation for team ties.
+type Config struct {
+	RosterMin             int      `json:"roster_min"`
+	RosterMax             int      `json:"roster_max"`
+	Rubbers               []Rubber `json:"rubbers"`
+	WinTarget             int      `json:"win_target"` // 0 = play every rubber
+	AllowDraw             bool     `json:"allow_draw"`
+	Tiebreak              string   `json:"tiebreak"`    // games | sets | none
+	LineupMode            string   `json:"lineup_mode"` // blind | open
+	PlayerCanPlayMultiple bool     `json:"player_can_play_multiple"`
+	MaxRubbersPerPlayer   int      `json:"max_rubbers_per_player"`
+}
+
+// DefaultConfig returns the Kaliningrad default: two singles and one pair,
+// first to two rubbers, blind lineups. Three players are enough: one of them
+// plays a single and the pair.
+func DefaultConfig() Config {
+	return Config{
+		RosterMin: 3,
+		RosterMax: 8,
+		Rubbers: []Rubber{
+			{Kind: "singles", Label: "Одиночка 1"},
+			{Kind: "singles", Label: "Одиночка 2"},
+			{Kind: "doubles", Label: "Пара"},
+		},
+		WinTarget:             2,
+		AllowDraw:             false,
+		Tiebreak:              "games",
+		LineupMode:            "blind",
+		PlayerCanPlayMultiple: true,
+		MaxRubbersPerPlayer:   2,
+	}
+}
+
+// RequiredPlayers counts the roster slots needed by the rubber template when
+// no player may appear twice.
+func (c Config) RequiredPlayers() int {
+	n := 0
+	for _, r := range c.Rubbers {
+		if r.Kind == "doubles" {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// MinPlayersToField is the smallest distinct roster that can fill the lineup
+// under the current rotation limit.
+func (c Config) MinPlayersToField() int {
+	slots := c.RequiredPlayers()
+	perPlayer := 1
+	if c.PlayerCanPlayMultiple {
+		perPlayer = c.MaxRubbersPerPlayer
+		if perPlayer < 1 {
+			perPlayer = 1
+		}
+	}
+	need := (slots + perPlayer - 1) / perPlayer
+	for _, r := range c.Rubbers {
+		if r.Kind == "doubles" {
+			if need < 2 {
+				need = 2
+			}
+			break
+		}
+	}
+	if need < 1 {
+		need = 1
+	}
+	return need
+}
+
+// MinRoster is the roster floor enforced when a draw is generated.
+func (c Config) MinRoster() int {
+	need := c.MinPlayersToField()
+	if c.RosterMin > need {
+		need = c.RosterMin
+	}
+	return need
+}
+
+// ResolveWinTarget returns the number of rubbers needed to win the tie.
+func (c Config) ResolveWinTarget() int {
+	if c.WinTarget > 0 && c.WinTarget <= len(c.Rubbers) {
+		return c.WinTarget
+	}
+	return len(c.Rubbers)/2 + 1
+}
+
+// RubberLabel returns the display label for the rubber at position i.
+func (c Config) RubberLabel(i int) string {
+	if i < 0 || i >= len(c.Rubbers) {
+		return ""
+	}
+	if label := strings.TrimSpace(c.Rubbers[i].Label); label != "" {
+		return label
+	}
+	if c.Rubbers[i].Kind == "doubles" {
+		return fmt.Sprintf("Пара %d", i+1)
+	}
+	return fmt.Sprintf("Одиночка %d", i+1)
+}
+
+// ParseConfig decodes and validates the JSON stored in tournaments.team_config.
+// An empty object means the default regulation.
+func ParseConfig(raw []byte) (Config, error) {
+	if len(strings.TrimSpace(string(raw))) == 0 || strings.TrimSpace(string(raw)) == "{}" {
+		return DefaultConfig(), nil
+	}
+	var cfg Config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return Config{}, fmt.Errorf("некорректный регламент командной встречи")
+	}
+	normalizeConfig(&cfg)
+	if err := validateConfig(cfg); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func normalizeConfig(c *Config) {
+	if c.RosterMin == 0 {
+		c.RosterMin = 2
+	}
+	if c.RosterMax == 0 {
+		c.RosterMax = 12
+	}
+	if c.Tiebreak == "" {
+		c.Tiebreak = "games"
+	}
+	if c.LineupMode == "" {
+		c.LineupMode = "blind"
+	}
+	if c.MaxRubbersPerPlayer <= 0 {
+		c.MaxRubbersPerPlayer = 1
+	}
+	if !c.PlayerCanPlayMultiple {
+		c.MaxRubbersPerPlayer = 1
+	}
+	for i := range c.Rubbers {
+		c.Rubbers[i].Kind = strings.TrimSpace(c.Rubbers[i].Kind)
+		c.Rubbers[i].Label = strings.TrimSpace(c.Rubbers[i].Label)
+	}
+}
+
+func validateConfig(c Config) error {
+	if len(c.Rubbers) == 0 {
+		return fmt.Errorf("добавьте хотя бы один мини-матч")
+	}
+	if len(c.Rubbers) > 9 {
+		return fmt.Errorf("в одной встрече может быть не больше девяти мини-матчей")
+	}
+	for _, r := range c.Rubbers {
+		if r.Kind != "singles" && r.Kind != "doubles" {
+			return fmt.Errorf("мини-матч должен быть одиночным или парным")
+		}
+	}
+	if c.RosterMin < 1 {
+		return fmt.Errorf("минимальный состав должен быть не меньше одного игрока")
+	}
+	if c.RosterMax < c.RosterMin {
+		return fmt.Errorf("максимальный состав не может быть меньше минимального")
+	}
+	if c.RosterMax > 30 {
+		return fmt.Errorf("максимальный состав — не больше 30 игроков")
+	}
+	if c.MinPlayersToField() > c.RosterMax {
+		return fmt.Errorf("для такого набора мини-матчей нужно минимум %d игроков", c.MinPlayersToField())
+	}
+	if c.WinTarget < 0 || c.WinTarget > len(c.Rubbers) {
+		return fmt.Errorf("порог победы должен быть от 1 до %d мини-матчей", len(c.Rubbers))
+	}
+	if c.Rubbers[len(c.Rubbers)-1].Kind == "doubles" && c.WinTarget == len(c.Rubbers) && c.WinTarget > 1 {
+		// Not a hard error: a full-distance regulation is legal.
+	}
+	switch c.Tiebreak {
+	case "games", "sets", "none":
+	default:
+		return fmt.Errorf("разрешение ничьей должно быть games, sets или none")
+	}
+	switch c.LineupMode {
+	case "blind", "open":
+	default:
+		return fmt.Errorf("режим расстановки должен быть blind или open")
+	}
+	if c.WinTarget == 0 && !c.AllowDraw && c.Tiebreak == "none" {
+		return fmt.Errorf("если ничья запрещена, укажите tiebreak games или sets")
+	}
+	if c.MaxRubbersPerPlayer < 1 || c.MaxRubbersPerPlayer > len(c.Rubbers) {
+		return fmt.Errorf("ограничение мини-матчей на игрока — от 1 до %d", len(c.Rubbers))
+	}
+	return nil
+}

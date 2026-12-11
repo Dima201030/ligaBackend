@@ -1,0 +1,166 @@
+package teams
+
+import "testing"
+
+func TestDefaultConfigIsValid(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{}`))
+	if err != nil {
+		t.Fatalf("default config: %v", err)
+	}
+	if len(cfg.Rubbers) != 3 {
+		t.Fatalf("rubbers = %d, want 3", len(cfg.Rubbers))
+	}
+	if cfg.ResolveWinTarget() != 2 {
+		t.Fatalf("target = %d, want 2", cfg.ResolveWinTarget())
+	}
+	if cfg.RequiredPlayers() != 4 {
+		t.Fatalf("required = %d, want 4", cfg.RequiredPlayers())
+	}
+	if cfg.MinPlayersToField() != 2 {
+		t.Fatalf("min to field = %d, want 2", cfg.MinPlayersToField())
+	}
+	if cfg.MinRoster() != 3 {
+		t.Fatalf("min roster = %d, want 3", cfg.MinRoster())
+	}
+	if !cfg.PlayerCanPlayMultiple || cfg.MaxRubbersPerPlayer < 2 {
+		t.Fatalf("default must allow 3-player rosters: multiple=%v max=%d", cfg.PlayerCanPlayMultiple, cfg.MaxRubbersPerPlayer)
+	}
+}
+
+func TestMinPlayersToFieldWithoutRotation(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{
+		"roster_min": 3, "roster_max": 8,
+		"rubbers": [{"kind":"singles"},{"kind":"singles"},{"kind":"doubles"}],
+		"win_target": 2, "allow_draw": false, "tiebreak": "games",
+		"lineup_mode": "blind", "player_can_play_multiple": false,
+		"max_rubbers_per_player": 1
+	}`))
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	if cfg.MinPlayersToField() != 4 {
+		t.Fatalf("min to field = %d, want 4", cfg.MinPlayersToField())
+	}
+	if cfg.MinRoster() != 4 {
+		t.Fatalf("min roster = %d, want 4", cfg.MinRoster())
+	}
+}
+
+func TestParseConfigRejectsBadTemplates(t *testing.T) {
+	cases := []string{
+		`{"rubbers":[]}`,
+		`{"rubbers":[{"kind":"mixed"}]}`,
+		`{"rubbers":[{"kind":"singles"}],"roster_min":4,"roster_max":2}`,
+		`{"rubbers":[{"kind":"singles"},{"kind":"doubles"}],"roster_max":2}`,
+		`{"rubbers":[{"kind":"singles"}],"win_target":3}`,
+		`{"rubbers":[{"kind":"singles"}],"tiebreak":"coin"}`,
+		`{"rubbers":[{"kind":"singles"}],"lineup_mode":"secret"}`,
+	}
+	for _, raw := range cases {
+		if _, err := ParseConfig([]byte(raw)); err == nil {
+			t.Fatalf("expected error for %s", raw)
+		}
+	}
+}
+
+func TestParseConfigAllRubbersAllowed(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{
+		"roster_min": 4, "roster_max": 6,
+		"rubbers": [{"kind":"singles"},{"kind":"doubles"},{"kind":"doubles"}],
+		"win_target": 0, "allow_draw": false, "tiebreak": "games",
+		"lineup_mode": "open", "max_rubbers_per_player": 1
+	}`))
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	if cfg.WinTarget != 0 {
+		t.Fatalf("win_target = %d, want 0", cfg.WinTarget)
+	}
+	if cfg.RubberLabel(2) != "Пара 3" {
+		t.Fatalf("label = %q", cfg.RubberLabel(2))
+	}
+}
+
+func TestOlympicByesAdvance(t *testing.T) {
+	five := []Entry{
+		{TeamID: "a", Name: "A", Seed: intPtr(1)},
+		{TeamID: "b", Name: "B", Seed: intPtr(2)},
+		{TeamID: "c", Name: "C", Seed: intPtr(3)},
+		{TeamID: "d", Name: "D", Seed: intPtr(4)},
+		{TeamID: "e", Name: "E", Seed: intPtr(5)},
+	}
+	ties := GenerateOlympic(five, false)
+	// 5 teams in a size-8 draw: one real first-round tie, 2 semis, 1 final.
+	// The three bye pairings are dropped and their teams advance.
+	if len(ties) != 4 {
+		t.Fatalf("ties = %d, want 4", len(ties))
+	}
+	first := ties[0]
+	if first.Home == nil || first.Away == nil {
+		t.Fatalf("first tie must be a real pairing: %+v", first)
+	}
+	var semis int
+	for _, tie := range ties {
+		if tie.RoundIndex == 1 {
+			semis++
+		}
+	}
+	if semis != 2 {
+		t.Fatalf("semis = %d, want 2", semis)
+	}
+}
+
+func TestRoundRobinBalanced(t *testing.T) {
+	entries := []Entry{
+		{TeamID: "a", Name: "A", Seed: intPtr(1)},
+		{TeamID: "b", Name: "B", Seed: intPtr(2)},
+		{TeamID: "c", Name: "C", Seed: intPtr(3)},
+		{TeamID: "d", Name: "D", Seed: intPtr(4)},
+	}
+	ties := GenerateRoundRobin(entries)
+	if len(ties) != 6 {
+		t.Fatalf("ties = %d, want 6", len(ties))
+	}
+	seen := map[string]int{}
+	for _, tie := range ties {
+		seen[tie.Home.TeamID+"-"+tie.Away.TeamID]++
+	}
+	for pair, n := range seen {
+		if n != 1 {
+			t.Fatalf("pair %s appears %d times", pair, n)
+		}
+	}
+}
+
+func TestEvaluateTargetReachedEarly(t *testing.T) {
+	cfg := DefaultConfig()
+	st := Evaluate(cfg, []RubberState{
+		{Status: "completed", WinnerSide: 1, Sets: []SetScore{{6, 3}, {6, 4}}},
+		{Status: "completed", WinnerSide: 1, Sets: []SetScore{{6, 2}, {6, 4}}},
+		{Status: "scheduled"},
+	})
+	if !st.Completed || st.WinnerSide != 1 {
+		t.Fatalf("state = %+v", st)
+	}
+	if st.HomePoints != 2 || st.AwayPoints != 0 {
+		t.Fatalf("points = %d:%d", st.HomePoints, st.AwayPoints)
+	}
+}
+
+func TestEvaluateFullDistanceGamesTiebreak(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.WinTarget = 0
+	cfg.AllowDraw = false
+	st := Evaluate(cfg, []RubberState{
+		{Status: "completed", WinnerSide: 1, Sets: []SetScore{{6, 4}, {3, 6}, {10, 8}}},
+		{Status: "completed", WinnerSide: 2, Sets: []SetScore{{4, 6}, {6, 3}, {8, 10}}},
+	})
+	if !st.Completed || st.WinnerSide != 0 || !st.Draw {
+		t.Fatalf("state = %+v", st)
+	}
+	if st.HomeGames != 37 || st.AwayGames != 37 {
+		t.Fatalf("games = %d:%d", st.HomeGames, st.AwayGames)
+	}
+}
+
+func intPtr(v int) *int { return &v }
