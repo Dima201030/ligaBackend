@@ -1124,3 +1124,55 @@ func (q *Queries) UpdateTournament(ctx context.Context, arg UpdateTournamentPara
 	)
 	return i, err
 }
+
+const updateTournamentTeamConfig = `-- name: UpdateTournamentTeamConfig :one
+UPDATE tournaments SET
+    team_config = $2,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
+`
+
+type UpdateTournamentTeamConfigParams struct {
+	ID         pgtype.UUID
+	TeamConfig []byte
+}
+
+func (q *Queries) UpdateTournamentTeamConfig(ctx context.Context, arg UpdateTournamentTeamConfigParams) (Tournament, error) {
+	row := q.db.QueryRow(ctx, updateTournamentTeamConfig, arg.ID, arg.TeamConfig)
+	var i Tournament
+	err := row.Scan(
+		&i.ID,
+		&i.ClubID,
+		&i.Slug,
+		&i.Title,
+		&i.Description,
+		&i.Type,
+		&i.Category,
+		&i.Surface,
+		&i.Format,
+		&i.Status,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.RegistrationOpensAt,
+		&i.RegistrationClosesAt,
+		&i.VenueName,
+		&i.VenueAddress,
+		&i.VenueCourts,
+		&i.VenueSurface,
+		&i.EntryFee,
+		&i.MaxParticipants,
+		&i.CoverUrl,
+		&i.CoverFileID,
+		&i.Season,
+		&i.TeamConfig,
+		&i.CreatedBy,
+		&i.BracketStatus,
+		&i.BracketPublishedAt,
+		&i.BracketVersion,
+		&i.BracketThirdPlace,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

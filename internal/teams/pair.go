@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 )
 
 // RatedPlayer is a roster member with Elo used for pairing suggestions.
@@ -26,7 +27,13 @@ type SuggestedRubber struct {
 // Home and away must be disjoint teams; the helper never places two players
 // from the same input list on opposite sides.
 func SuggestPairings(cfg Config, home, away []RatedPlayer) ([]SuggestedRubber, error) {
-	if len(cfg.Rubbers) == 0 {
+	return SuggestPairingsForRubbers(cfg, cfg.Rubbers, home, away)
+}
+
+// SuggestPairingsForRubbers suggests pairings for an explicit rubber list
+// (e.g. the mini-matches already created for a living team tie).
+func SuggestPairingsForRubbers(cfg Config, rubbers []Rubber, home, away []RatedPlayer) ([]SuggestedRubber, error) {
+	if len(rubbers) == 0 {
 		return nil, fmt.Errorf("добавьте хотя бы один мини-матч")
 	}
 	homeSorted := sortByRatingDesc(home)
@@ -37,20 +44,28 @@ func SuggestPairings(cfg Config, home, away []RatedPlayer) ([]SuggestedRubber, e
 	if limit < 1 {
 		limit = 1
 	}
-	out := make([]SuggestedRubber, 0, len(cfg.Rubbers))
-	for i, rubber := range cfg.Rubbers {
+	out := make([]SuggestedRubber, 0, len(rubbers))
+	for i, rubber := range rubbers {
 		item := SuggestedRubber{Position: i + 1, Kind: rubber.Kind}
 		need := 1
 		if rubber.Kind == "doubles" {
 			need = 2
 		}
+		label := rubber.Label
+		if strings.TrimSpace(label) == "" {
+			if rubber.Kind == "doubles" {
+				label = fmt.Sprintf("Пара %d", i+1)
+			} else {
+				label = fmt.Sprintf("Одиночка %d", i+1)
+			}
+		}
 		homePick, err := takePlayers(homeSorted, homeUsed, need, limit)
 		if err != nil {
-			return nil, fmt.Errorf("недостаточно игроков хозяев для «%s»", cfg.RubberLabel(i))
+			return nil, fmt.Errorf("недостаточно игроков хозяев для «%s»", label)
 		}
 		awayPick, err := takePlayers(awaySorted, awayUsed, need, limit)
 		if err != nil {
-			return nil, fmt.Errorf("недостаточно игроков гостей для «%s»", cfg.RubberLabel(i))
+			return nil, fmt.Errorf("недостаточно игроков гостей для «%s»", label)
 		}
 		item.HomePlayerID = homePick[0]
 		item.AwayPlayerID = awayPick[0]
