@@ -832,6 +832,16 @@ type Club struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type ClubCourt struct {
+	ID        pgtype.UUID
+	ClubID    pgtype.UUID
+	Name      string
+	Surface   SurfaceType
+	SortOrder int32
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type ClubEvent struct {
 	ID          pgtype.UUID
 	ClubID      pgtype.UUID

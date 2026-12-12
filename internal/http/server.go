@@ -71,6 +71,7 @@ func NewWithOptions(opts Options) *Server {
 	s.router.Get("/status", s.handleStatus)
 
 	s.router.Get("/api/clubs", s.handleListClubs)
+	s.router.Get("/api/clubs/{slug}/courts", s.handleListPublicClubCourts)
 	s.router.Get("/api/clubs/{slug}", s.handleGetClub)
 
 	s.router.Route("/api/auth", func(r chi.Router) {
@@ -184,6 +185,10 @@ func NewWithOptions(opts Options) *Server {
 			admin.Use(s.requireClubOwner)
 			admin.Post("/clubs", s.handleOnboardClub)
 			admin.Patch("/club", s.handlePatchOrganizerClub)
+			admin.Get("/courts", s.handleListOrganizerCourts)
+			admin.Post("/courts", s.handleCreateOrganizerCourt)
+			admin.Patch("/courts/{id}", s.handlePatchOrganizerCourt)
+			admin.Delete("/courts/{id}", s.handleDeleteOrganizerCourt)
 			admin.Get("/members", s.handleListClubMembers)
 			admin.Post("/members", s.handleAddClubMember)
 			admin.Patch("/members/{id}", s.handlePatchClubMember)

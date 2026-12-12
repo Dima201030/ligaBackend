@@ -17,6 +17,7 @@ const (
 	MaxActiveTournamentsPerClub = 50
 	MaxClubInvitesPerDay        = 100
 	MaxNewsPerDayPerClub        = 20
+	MaxCourtsPerClub            = 64
 
 	MaxUploadBytes = 5 << 20 // 5 MiB
 
