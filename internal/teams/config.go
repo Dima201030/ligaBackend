@@ -23,6 +23,10 @@ type Rubber struct {
 }
 
 // Config is the per-tournament regulation for team ties.
+//
+// RosterMin and RosterMax are independent per-team bounds: opposing teams may
+// have different headcounts as long as each stays in [RosterMin, RosterMax]
+// and can fill the rubber template under MaxRubbersPerPlayer.
 type Config struct {
 	RosterMin             int      `json:"roster_min"`
 	RosterMax             int      `json:"roster_max"`
@@ -123,7 +127,8 @@ func (c Config) MinPlayersToField() int {
 	return need
 }
 
-// MinRoster is the roster floor enforced when a draw is generated.
+// MinRoster is the per-team roster floor enforced when a draw is generated.
+// It is not a requirement that all teams share the same headcount.
 func (c Config) MinRoster() int {
 	need := c.MinPlayersToField()
 	if c.RosterMin > need {
