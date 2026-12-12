@@ -2,47 +2,36 @@ package httpapi
 
 import (
 	"context"
+	"errors"
+	"strings"
 
-	"github.com/Dima201030/ligaBackend/internal/db/sqlc"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// ensureTournamentCreatedBy fills tournaments.created_by from audit_log when missing.
-func (s *Server) ensureTournamentCreatedBy(ctx context.Context, tour *sqlc.Tournament) {
-	if tour == nil || tour.CreatedBy.Valid {
-		return
+// resolveTournamentCreatorID interprets optional created_by_id.
+// nil → keep fallback (actor on create, existing value on update).
+// "" → clear (no public creator).
+// uuid → that user, must exist.
+func (s *Server) resolveTournamentCreatorID(ctx context.Context, raw *string, fallback pgtype.UUID) (pgtype.UUID, string) {
+	if raw == nil {
+		return fallback, ""
 	}
-	actorID, err := s.store.Queries.GetTournamentCreateActor(ctx, pgtype.Text{
-		String: uuidString(tour.ID),
-		Valid:  true,
-	})
-	if err != nil || !actorID.Valid {
-		return
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return pgtype.UUID{}, ""
 	}
-	if err := s.store.Queries.SetTournamentCreatedByIfNull(ctx, sqlc.SetTournamentCreatedByIfNullParams{
-		ID:        tour.ID,
-		CreatedBy: actorID,
-	}); err != nil {
-		return
+	id, err := parseUUID(trimmed)
+	if err != nil {
+		return pgtype.UUID{}, "Некорректный идентификатор создателя"
 	}
-	tour.CreatedBy = actorID
-}
-
-func (s *Server) ensureTournamentsCreatedBy(ctx context.Context, rows []sqlc.Tournament) {
-	for i := range rows {
-		s.ensureTournamentCreatedBy(ctx, &rows[i])
-	}
-}
-
-func (s *Server) ensureCreatedByOnPlatformRows(ctx context.Context, rows []sqlc.ListPlatformPublicTournamentsRow) {
-	for i := range rows {
-		if rows[i].CreatedBy.Valid {
-			continue
+	if _, err := s.store.Queries.GetUserByID(ctx, id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pgtype.UUID{}, "Создатель турнира не найден"
 		}
-		tour := platformRowToTournament(rows[i])
-		s.ensureTournamentCreatedBy(ctx, &tour)
-		rows[i].CreatedBy = tour.CreatedBy
+		return pgtype.UUID{}, "Не удалось проверить создателя"
 	}
+	return id, ""
 }
 
 func (s *Server) attachTournamentCreators(ctx context.Context, items []tournamentJSON) {
