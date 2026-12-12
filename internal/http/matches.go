@@ -184,6 +184,8 @@ func (s *Server) handleGenerateBracket(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, matches.ErrTournamentNotFound):
 			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+		case errors.Is(err, matches.ErrTeamTournament):
+			writeError(w, http.StatusBadRequest, "team_tournament", "Для командного турнира используйте сетку командных встреч, а не индивидуальную жеребьёвку")
 		case errors.Is(err, matches.ErrNotEnoughPlayers):
 			writeError(w, http.StatusBadRequest, "not_enough_players", "Нужно минимум два подтверждённых участника")
 		case errors.Is(err, matches.ErrBracketLocked):
