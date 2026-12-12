@@ -56,10 +56,11 @@ type GenerateInput struct {
 }
 
 type ScoreInput struct {
-	MatchID pgtype.UUID
-	Sets    []SetScore
-	Version int32
-	ActorID pgtype.UUID
+	MatchID    pgtype.UUID
+	Sets       []SetScore
+	Version    int32
+	ActorID    pgtype.UUID
+	GameTarget int // 0 = full set; N = play to N (overshoot still accepted)
 }
 
 type WalkoverInput struct {
@@ -453,7 +454,7 @@ type FinishOutcome struct {
 // First finished match promotes pending tournaments to live. Championship final
 // (or last round-robin match) sets completed and awards tournament points.
 func SubmitScore(ctx context.Context, store *db.Store, in ScoreInput) (FinishOutcome, error) {
-	winner, text, err := ValidateAndDecideWinner(in.Sets)
+	winner, text, err := ValidateAndDecideWinnerWithRules(in.Sets, ScoreRules{GameTarget: in.GameTarget})
 	if err != nil {
 		return FinishOutcome{}, err
 	}
