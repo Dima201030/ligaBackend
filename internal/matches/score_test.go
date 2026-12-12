@@ -100,3 +100,59 @@ func TestValidateScoreRejectsOver99(t *testing.T) {
 		t.Fatal("expected error for score > 99")
 	}
 }
+
+func TestValidateScorePlayToFour(t *testing.T) {
+	winner, text, err := matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 4, Side2: 2}},
+		matches.ScoreRules{GameTarget: 4},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner != 1 || text != "4:2" {
+		t.Fatalf("winner=%d text=%q", winner, text)
+	}
+}
+
+func TestValidateScorePlayToFourRejectsIncomplete(t *testing.T) {
+	_, _, err := matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 3, Side2: 1}},
+		matches.ScoreRules{GameTarget: 4},
+	)
+	if err == nil {
+		t.Fatal("expected error for unfinished short set")
+	}
+}
+
+func TestValidateScorePlayToFourAcceptsOvershoot(t *testing.T) {
+	// Regulation to 4, but players finished a full set 6:4 — must still accept.
+	winner, text, err := matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 6, Side2: 4}},
+		matches.ScoreRules{GameTarget: 4},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner != 1 || text != "6:4" {
+		t.Fatalf("winner=%d text=%q", winner, text)
+	}
+	winner, text, err = matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 5, Side2: 3}},
+		matches.ScoreRules{GameTarget: 4},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner != 1 || text != "5:3" {
+		t.Fatalf("winner=%d text=%q", winner, text)
+	}
+}
+
+func TestValidateScoreFullSetStillRejectsShortWithoutTarget(t *testing.T) {
+	_, _, err := matches.ValidateAndDecideWinner([]matches.SetScore{
+		{Side1: 4, Side2: 2},
+	})
+	if err == nil {
+		t.Fatal("expected error for short set under full-set rules")
+	}
+}

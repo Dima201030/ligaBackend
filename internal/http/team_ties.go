@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,6 +95,26 @@ type teamTieScheduleRequest struct {
 	ScheduledAt *string `json:"scheduled_at"`
 	Court       *string `json:"court"`
 	Version     int     `json:"version"`
+}
+
+type teamTiePairingRubber struct {
+	Position      int    `json:"position"`
+	HomePlayerID  string `json:"homePlayerId"`
+	HomePartnerID string `json:"homePartnerId"`
+	AwayPlayerID  string `json:"awayPlayerId"`
+	AwayPartnerID string `json:"awayPartnerId"`
+}
+
+type teamTiePairingsRequest struct {
+	Rubbers []teamTiePairingRubber `json:"rubbers"`
+	Publish bool                   `json:"publish"`
+}
+
+type createTeamTieRequest struct {
+	HomeTeamID string `json:"homeTeamId"`
+	AwayTeamID string `json:"awayTeamId"`
+	RoundLabel string `json:"roundLabel"`
+	Stage      string `json:"stage"`
 }
 
 func (s *Server) handleListOrganizerTeamTies(w http.ResponseWriter, r *http.Request) {
@@ -371,6 +392,178 @@ func (s *Server) handleGetOrganizerTeamTie(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (s *Server) handleCreateTeamTie(w http.ResponseWriter, r *http.Request) {
+	tour, err := s.loadOrganizerTeamTournament(r)
+	if err != nil {
+		writeTeamTournamentError(w, err)
+		return
+	}
+	cfg, err := teams.ParseConfig(tour.TeamConfig)
+	if err != nil {
+		writeError(w, http.StatusConflict, "config_invalid", err.Error())
+		return
+	}
+	var req createTeamTieRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
+		return
+	}
+	homeID, err := parseUUID(strings.TrimSpace(req.HomeTeamID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Укажите команду хозяев")
+		return
+	}
+	awayID, err := parseUUID(strings.TrimSpace(req.AwayTeamID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Укажите команду гостей")
+		return
+	}
+	if uuidString(homeID) == uuidString(awayID) {
+		writeError(w, http.StatusBadRequest, "validation", "Во встрече должны играть две разные команды")
+		return
+	}
+	homeTeam, err := s.store.Queries.GetTeamByID(r.Context(), homeID)
+	if err != nil || uuidString(homeTeam.TournamentID) != uuidString(tour.ID) {
+		writeError(w, http.StatusBadRequest, "validation", "Команда хозяев не найдена в турнире")
+		return
+	}
+	awayTeam, err := s.store.Queries.GetTeamByID(r.Context(), awayID)
+	if err != nil || uuidString(awayTeam.TournamentID) != uuidString(tour.ID) {
+		writeError(w, http.StatusBadRequest, "validation", "Команда гостей не найдена в турнире")
+		return
+	}
+	if homeTeam.Status != "active" || awayTeam.Status != "active" {
+		writeError(w, http.StatusConflict, "team_inactive", "Обе команды должны быть активны")
+		return
+	}
+	existing, err := s.store.Queries.CountTeamTiesByTournament(r.Context(), sqlc.CountTeamTiesByTournamentParams{
+		ClubID:       tour.ClubID,
+		TournamentID: tour.ID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить сетку")
+		return
+	}
+	stage := strings.TrimSpace(req.Stage)
+	if stage == "" {
+		stage = "main"
+	}
+	label := strings.TrimSpace(req.RoundLabel)
+	if label == "" {
+		label = "Встреча"
+	}
+	key := "T-C" + strconv.Itoa(int(existing)+1)
+
+	tx, err := s.store.Pool.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать встречу")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := s.store.Queries.WithTx(tx)
+	tie, err := q.CreateTeamTie(r.Context(), sqlc.CreateTeamTieParams{
+		ClubID:       tour.ClubID,
+		TournamentID: tour.ID,
+		BracketKey:   key,
+		Stage:        stage,
+		RoundIndex:   0,
+		Position:     int32(existing),
+		RoundLabel:   label,
+		HomeTeamID:   homeID,
+		AwayTeamID:   awayID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать встречу")
+		return
+	}
+	if err := createRubbersForTie(r.Context(), q, tour, tie, cfg, label, 0); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить встречу")
+		return
+	}
+	out, err := s.buildTeamTie(r.Context(), tour, tie, true)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить встречу")
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+func createRubbersForTie(
+	ctx context.Context,
+	q *sqlc.Queries,
+	tour sqlc.Tournament,
+	tie sqlc.TeamTie,
+	cfg teams.Config,
+	roundLabel string,
+	roundIndex int,
+) error {
+	homeName := "TBD"
+	awayName := "TBD"
+	teamsRows, err := q.ListTeamsByTournament(ctx, sqlc.ListTeamsByTournamentParams{
+		ClubID:       tour.ClubID,
+		TournamentID: tour.ID,
+	})
+	if err != nil {
+		return errors.New("Не удалось загрузить команды")
+	}
+	for _, row := range teamsRows {
+		if tie.HomeTeamID.Valid && uuidString(row.ID) == uuidString(tie.HomeTeamID) {
+			homeName = row.Name
+		}
+		if tie.AwayTeamID.Valid && uuidString(row.ID) == uuidString(tie.AwayTeamID) {
+			awayName = row.Name
+		}
+	}
+	for i, rubber := range cfg.Rubbers {
+		match, err := q.CreateMatch(ctx, sqlc.CreateMatchParams{
+			TournamentID:  tour.ID,
+			BracketKey:    "team:" + tie.BracketKey + ":r" + strconv.Itoa(i+1),
+			Stage:         "team",
+			RoundIndex:    int32(roundIndex),
+			Position:      int32(i),
+			RoundLabel:    roundLabel + " · " + cfg.RubberLabel(i),
+			Status:        sqlc.MatchStatusScheduled,
+			WinnerSide:    pgtype.Int2{},
+			IsBye:         false,
+			NextSlot:      pgtype.Int2{},
+			LoserNextSlot: pgtype.Int2{},
+		})
+		if err != nil {
+			return errors.New("Не удалось создать мини-матч")
+		}
+		sides := []struct {
+			side  int16
+			label string
+		}{
+			{1, homeName},
+			{2, awayName},
+		}
+		for _, side := range sides {
+			if _, err := q.CreateMatchSide(ctx, sqlc.CreateMatchSideParams{
+				MatchID: match.ID,
+				Side:    side.side,
+				Label:   pgtype.Text{String: side.label, Valid: true},
+			}); err != nil {
+				return errors.New("Не удалось создать сторону мини-матча")
+			}
+		}
+		if _, err := q.CreateTeamRubber(ctx, sqlc.CreateTeamRubberParams{
+			ClubID:    tour.ClubID,
+			TeamTieID: tie.ID,
+			Position:  int32(i + 1),
+			Kind:      rubber.Kind,
+			MatchID:   match.ID,
+		}); err != nil {
+			return errors.New("Не удалось создать мини-матч")
+		}
+	}
+	return nil
+}
+
 func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request) {
 	tie, tour, err := s.loadTeamTieForOrganizer(r)
 	if err != nil {
@@ -548,6 +741,280 @@ func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleSaveTeamTiePairings(w http.ResponseWriter, r *http.Request) {
+	tie, tour, err := s.loadTeamTieForOrganizer(r)
+	if err != nil {
+		writeTeamTieError(w, err)
+		return
+	}
+	if !tie.HomeTeamID.Valid || !tie.AwayTeamID.Valid {
+		writeError(w, http.StatusConflict, "teams_pending", "Обе команды встречи ещё не определены")
+		return
+	}
+	cfg, err := teams.ParseConfig(tour.TeamConfig)
+	if err != nil {
+		writeError(w, http.StatusConflict, "config_invalid", err.Error())
+		return
+	}
+	var req teamTiePairingsRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
+		return
+	}
+	if len(req.Rubbers) != len(cfg.Rubbers) {
+		writeError(w, http.StatusBadRequest, "validation", "Заполните все мини-матчи регламента")
+		return
+	}
+	members, err := s.store.Queries.ListTeamMembersByTournament(r.Context(), sqlc.ListTeamMembersByTournamentParams{
+		ClubID:       tour.ClubID,
+		TournamentID: tour.ID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить составы")
+		return
+	}
+	homeRoster := map[string]bool{}
+	awayRoster := map[string]bool{}
+	homeTeam := uuidString(tie.HomeTeamID)
+	awayTeam := uuidString(tie.AwayTeamID)
+	for _, m := range members {
+		id := uuidString(m.PlayerID)
+		switch uuidString(m.TeamID) {
+		case homeTeam:
+			homeRoster[id] = true
+		case awayTeam:
+			awayRoster[id] = true
+		}
+	}
+	rubbers, err := s.store.Queries.ListTeamRubbersByTie(r.Context(), tie.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить мини-матчи")
+		return
+	}
+	byPosition := map[int]sqlc.ListTeamRubbersByTieRow{}
+	for _, row := range rubbers {
+		byPosition[int(row.Position)] = row
+		if row.MatchStatus.Valid && rubberFinished(string(row.MatchStatus.MatchStatus)) {
+			writeError(w, http.StatusConflict, "match_finished", "Нельзя менять пары после завершённого мини-матча")
+			return
+		}
+	}
+	homeUsed := map[string]int{}
+	awayUsed := map[string]int{}
+	type assignment struct {
+		rubberID    pgtype.UUID
+		homePlayer  pgtype.UUID
+		homePartner pgtype.UUID
+		awayPlayer  pgtype.UUID
+		awayPartner pgtype.UUID
+	}
+	list := make([]assignment, 0, len(req.Rubbers))
+	seenPositions := map[int]bool{}
+	for _, item := range req.Rubbers {
+		if item.Position < 1 || item.Position > len(cfg.Rubbers) || seenPositions[item.Position] {
+			writeError(w, http.StatusBadRequest, "validation", "Некорректный номер мини-матча")
+			return
+		}
+		seenPositions[item.Position] = true
+		row, ok := byPosition[item.Position]
+		if !ok {
+			writeError(w, http.StatusBadRequest, "validation", "Мини-матч не найден")
+			return
+		}
+		kind := cfg.Rubbers[item.Position-1].Kind
+		homePlayer, homePartner, err := parseSidePlayers(item.HomePlayerID, item.HomePartnerID, kind, homeRoster, "хозяев")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "validation", err.Error())
+			return
+		}
+		awayPlayer, awayPartner, err := parseSidePlayers(item.AwayPlayerID, item.AwayPartnerID, kind, awayRoster, "гостей")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "validation", err.Error())
+			return
+		}
+		// Inter-team only: refuse if any player appears on both sides.
+		if homeRoster[uuidString(awayPlayer)] || awayRoster[uuidString(homePlayer)] {
+			writeError(w, http.StatusBadRequest, "validation", "В мини-матче могут встретиться только игроки разных команд")
+			return
+		}
+		homeUsed[uuidString(homePlayer)]++
+		awayUsed[uuidString(awayPlayer)]++
+		if homePartner.Valid {
+			homeUsed[uuidString(homePartner)]++
+		}
+		if awayPartner.Valid {
+			awayUsed[uuidString(awayPartner)]++
+		}
+		list = append(list, assignment{
+			rubberID:    row.ID,
+			homePlayer:  homePlayer,
+			homePartner: homePartner,
+			awayPlayer:  awayPlayer,
+			awayPartner: awayPartner,
+		})
+	}
+	limit := cfg.MaxRubbersPerPlayer
+	if limit < 1 {
+		limit = 1
+	}
+	for playerID, n := range homeUsed {
+		if n > limit {
+			writeError(w, http.StatusBadRequest, "validation", "Игрок хозяев заявлен в слишком многих мини-матчах: "+playerID)
+			return
+		}
+	}
+	for playerID, n := range awayUsed {
+		if n > limit {
+			writeError(w, http.StatusBadRequest, "validation", "Игрок гостей заявлен в слишком многих мини-матчах: "+playerID)
+			return
+		}
+	}
+
+	tx, err := s.store.Pool.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить пары")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := s.store.Queries.WithTx(tx)
+	for _, a := range list {
+		if err := q.UpdateTeamRubberHomePlayers(r.Context(), sqlc.UpdateTeamRubberHomePlayersParams{
+			ID:            a.rubberID,
+			HomePlayerID:  a.homePlayer,
+			HomePartnerID: a.homePartner,
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить пары")
+			return
+		}
+		if err := q.UpdateTeamRubberAwayPlayers(r.Context(), sqlc.UpdateTeamRubberAwayPlayersParams{
+			ID:            a.rubberID,
+			AwayPlayerID:  a.awayPlayer,
+			AwayPartnerID: a.awayPartner,
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить пары")
+			return
+		}
+	}
+	if err := s.syncTeamTieMatchSides(r.Context(), q, tie.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось перенести пары в матчи")
+		return
+	}
+	updated := tie
+	if req.Publish {
+		updated, err = q.PublishTeamTieHomeLineup(r.Context(), sqlc.PublishTeamTieHomeLineupParams{ClubID: tour.ClubID, ID: tie.ID})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось опубликовать расстановку")
+			return
+		}
+		updated, err = q.PublishTeamTieAwayLineup(r.Context(), sqlc.PublishTeamTieAwayLineupParams{ClubID: tour.ClubID, ID: tie.ID})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось опубликовать расстановку")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить пары")
+		return
+	}
+	if !req.Publish {
+		fresh, err := s.store.Queries.GetTeamTieByID(r.Context(), tie.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить встречу")
+			return
+		}
+		updated = fresh
+	}
+	out, err := s.buildTeamTie(r.Context(), tour, updated, true)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить встречу")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleSuggestTeamTiePairings(w http.ResponseWriter, r *http.Request) {
+	tie, tour, err := s.loadTeamTieForOrganizer(r)
+	if err != nil {
+		writeTeamTieError(w, err)
+		return
+	}
+	if !tie.HomeTeamID.Valid || !tie.AwayTeamID.Valid {
+		writeError(w, http.StatusConflict, "teams_pending", "Обе команды встречи ещё не определены")
+		return
+	}
+	cfg, err := teams.ParseConfig(tour.TeamConfig)
+	if err != nil {
+		writeError(w, http.StatusConflict, "config_invalid", err.Error())
+		return
+	}
+	members, err := s.store.Queries.ListTeamMembersByTournament(r.Context(), sqlc.ListTeamMembersByTournamentParams{
+		ClubID:       tour.ClubID,
+		TournamentID: tour.ID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить составы")
+		return
+	}
+	homeTeam := uuidString(tie.HomeTeamID)
+	awayTeam := uuidString(tie.AwayTeamID)
+	var home, away []teams.RatedPlayer
+	for _, m := range members {
+		p := teams.RatedPlayer{PlayerID: uuidString(m.PlayerID), Rating: m.Rating}
+		switch uuidString(m.TeamID) {
+		case homeTeam:
+			home = append(home, p)
+		case awayTeam:
+			away = append(away, p)
+		}
+	}
+	suggested, err := teams.SuggestPairings(cfg, home, away)
+	if err != nil {
+		writeError(w, http.StatusConflict, "suggest_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rubbers": suggested})
+}
+
+func parseSidePlayers(playerID, partnerID, kind string, roster map[string]bool, sideLabel string) (pgtype.UUID, pgtype.UUID, error) {
+	playerID = strings.TrimSpace(playerID)
+	partnerID = strings.TrimSpace(partnerID)
+	if playerID == "" {
+		return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("Укажите игрока стороны %s во всех мини-матчах", sideLabel)
+	}
+	if !roster[playerID] {
+		return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("Игрок стороны %s должен быть из своей команды", sideLabel)
+	}
+	player, err := parseUUID(playerID)
+	if err != nil {
+		return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("Некорректный игрок стороны %s", sideLabel)
+	}
+	var partner pgtype.UUID
+	if kind == "doubles" {
+		if partnerID == "" {
+			return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("В паре стороны %s нужны два игрока", sideLabel)
+		}
+		if partnerID == playerID || !roster[partnerID] {
+			return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("Партнёр стороны %s должен быть другим игроком той же команды", sideLabel)
+		}
+		partner, err = parseUUID(partnerID)
+		if err != nil {
+			return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("Некорректный партнёр стороны %s", sideLabel)
+		}
+	} else if partnerID != "" {
+		return pgtype.UUID{}, pgtype.UUID{}, fmt.Errorf("В одиночке стороны %s не может быть партнёра", sideLabel)
+	}
+	return player, partner, nil
+}
+
+func rubberFinished(status string) bool {
+	switch status {
+	case "completed", "walkover", "bye", "cancelled":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Server) handlePublishTeamTieLineup(w http.ResponseWriter, r *http.Request) {

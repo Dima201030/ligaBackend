@@ -29,6 +29,10 @@ type Config struct {
 	LineupMode            string   `json:"lineup_mode"` // blind | open
 	PlayerCanPlayMultiple bool     `json:"player_can_play_multiple"`
 	MaxRubbersPerPlayer   int      `json:"max_rubbers_per_player"`
+	// GameTarget is games needed to win one mini-match set.
+	// 0 = full tennis set (6 with margin / 7-5 / 7-6).
+	// N > 0 = play to N (e.g. 4). Scores that overshoot the target stay valid.
+	GameTarget int `json:"game_target"`
 }
 
 // DefaultConfig returns the Kaliningrad default: two singles and one pair,
@@ -49,7 +53,30 @@ func DefaultConfig() Config {
 		LineupMode:            "blind",
 		PlayerCanPlayMultiple: true,
 		MaxRubbersPerPlayer:   2,
+		GameTarget:            0,
 	}
+}
+
+// ConfigFromCounts builds a regulation from singles/doubles counts.
+// Compatible with organizer UIs that expose counters instead of a rubber list
+// (sibling work removing the hard-9 mini-match ceiling).
+func ConfigFromCounts(singles, doubles int) Config {
+	cfg := DefaultConfig()
+	rubbers := make([]Rubber, 0, singles+doubles)
+	for i := 0; i < singles; i++ {
+		rubbers = append(rubbers, Rubber{Kind: "singles", Label: fmt.Sprintf("Одиночка %d", i+1)})
+	}
+	for i := 0; i < doubles; i++ {
+		rubbers = append(rubbers, Rubber{Kind: "doubles", Label: fmt.Sprintf("Пара %d", i+1)})
+	}
+	cfg.Rubbers = rubbers
+	if len(rubbers) > 0 {
+		cfg.WinTarget = len(rubbers)/2 + 1
+		if cfg.WinTarget > len(rubbers) {
+			cfg.WinTarget = len(rubbers)
+		}
+	}
+	return cfg
 }
 
 // RequiredPlayers counts the roster slots needed by the rubber template when
@@ -210,6 +237,9 @@ func validateConfig(c Config) error {
 	}
 	if c.MaxRubbersPerPlayer < 1 || c.MaxRubbersPerPlayer > len(c.Rubbers) {
 		return fmt.Errorf("ограничение мини-матчей на игрока — от 1 до %d", len(c.Rubbers))
+	}
+	if c.GameTarget < 0 || c.GameTarget > 99 {
+		return fmt.Errorf("порог геймов должен быть от 0 (полный сет) до 99")
 	}
 	return nil
 }

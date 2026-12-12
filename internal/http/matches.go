@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"github.com/Dima201030/ligaBackend/internal/auth"
 	"github.com/Dima201030/ligaBackend/internal/db/sqlc"
 	"github.com/Dima201030/ligaBackend/internal/matches"
+	"github.com/Dima201030/ligaBackend/internal/teams"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -427,10 +429,11 @@ func (s *Server) handleSubmitScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	outcome, err := matches.SubmitScore(r.Context(), s.store, matches.ScoreInput{
-		MatchID: id,
-		Sets:    sets,
-		Version: body.Version,
-		ActorID: actor.ID,
+		MatchID:    id,
+		Sets:       sets,
+		Version:    body.Version,
+		ActorID:    actor.ID,
+		GameTarget: s.resolveMatchGameTarget(r.Context(), id),
 	})
 	if err != nil {
 		s.writeMatchMutationError(w, err)
@@ -744,6 +747,28 @@ func russianScoreErr(err error) string {
 		return "Введите счёт матча"
 	}
 	return "Некорректный счёт"
+}
+
+// resolveMatchGameTarget returns the team-config game_target when the match is
+// a team rubber; otherwise 0 (full-set validation).
+func (s *Server) resolveMatchGameTarget(ctx context.Context, matchID pgtype.UUID) int {
+	rubber, err := s.store.Queries.GetTeamRubberByMatchID(ctx, matchID)
+	if err != nil {
+		return 0
+	}
+	tie, err := s.store.Queries.GetTeamTieByID(ctx, rubber.TeamTieID)
+	if err != nil {
+		return 0
+	}
+	tour, err := s.store.Queries.GetTournamentByID(ctx, tie.TournamentID)
+	if err != nil {
+		return 0
+	}
+	cfg, err := teams.ParseConfig(tour.TeamConfig)
+	if err != nil {
+		return 0
+	}
+	return cfg.GameTarget
 }
 
 func (s *Server) writeBracketPayload(w http.ResponseWriter, r *http.Request, tour sqlc.Tournament, includeByes bool) {

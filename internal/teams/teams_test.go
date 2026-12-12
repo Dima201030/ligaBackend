@@ -1,6 +1,10 @@
 package teams
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestDefaultConfigIsValid(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{}`))
@@ -160,6 +164,78 @@ func TestEvaluateFullDistanceGamesTiebreak(t *testing.T) {
 	}
 	if st.HomeGames != 37 || st.AwayGames != 37 {
 		t.Fatalf("games = %d:%d", st.HomeGames, st.AwayGames)
+	}
+}
+
+func TestConfigFromCounts(t *testing.T) {
+	cfg := ConfigFromCounts(2, 1)
+	if len(cfg.Rubbers) != 3 {
+		t.Fatalf("rubbers = %d, want 3", len(cfg.Rubbers))
+	}
+	if cfg.Rubbers[0].Kind != "singles" || cfg.Rubbers[2].Kind != "doubles" {
+		t.Fatalf("kinds = %+v", cfg.Rubbers)
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseConfig(raw); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+}
+
+func TestSuggestPairingsInterTeam(t *testing.T) {
+	cfg := DefaultConfig()
+	home := []RatedPlayer{
+		{PlayerID: "h1", Rating: 1600},
+		{PlayerID: "h2", Rating: 1500},
+		{PlayerID: "h3", Rating: 1400},
+	}
+	away := []RatedPlayer{
+		{PlayerID: "a1", Rating: 1580},
+		{PlayerID: "a2", Rating: 1480},
+		{PlayerID: "a3", Rating: 1380},
+	}
+	out, err := SuggestPairings(cfg, home, away)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 3 {
+		t.Fatalf("len = %d", len(out))
+	}
+	if out[0].HomePlayerID != "h1" || out[0].AwayPlayerID != "a1" {
+		t.Fatalf("first singles = %+v", out[0])
+	}
+	if out[2].HomePartnerID == "" || out[2].AwayPartnerID == "" {
+		t.Fatalf("doubles incomplete: %+v", out[2])
+	}
+	for _, r := range out {
+		for _, id := range []string{r.HomePlayerID, r.HomePartnerID} {
+			if id != "" && strings.HasPrefix(id, "a") {
+				t.Fatalf("home side got away player: %+v", r)
+			}
+		}
+		for _, id := range []string{r.AwayPlayerID, r.AwayPartnerID} {
+			if id != "" && strings.HasPrefix(id, "h") {
+				t.Fatalf("away side got home player: %+v", r)
+			}
+		}
+	}
+}
+
+func TestParseConfigGameTarget(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{
+		"roster_min": 3, "roster_max": 8,
+		"rubbers": [{"kind":"singles"},{"kind":"singles"},{"kind":"doubles"}],
+		"win_target": 2, "allow_draw": false, "tiebreak": "games",
+		"lineup_mode": "blind", "player_can_play_multiple": true,
+		"max_rubbers_per_player": 2, "game_target": 4
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GameTarget != 4 {
+		t.Fatalf("game_target = %d", cfg.GameTarget)
 	}
 }
 

@@ -18,10 +18,23 @@ type SetScore struct {
 	Side2 int `json:"side2"`
 }
 
-// ValidateAndDecideWinner checks set scores and returns winner side (1|2).
-// Supports best-of-1 (один сет) and best-of-3 (до двух побед).
-// Accepts regular sets (6-x with margin 2, or 7-5/7-6) and a deciding match TB (to 10).
+// ScoreRules controls how set scores are validated for a match.
+type ScoreRules struct {
+	// GameTarget is games to win one set. 0 = full tennis set.
+	// N > 0 accepts first-to-N and any completed set that overshoots N
+	// (e.g. regulation to 4 still accepts 6:4 if players kept going).
+	GameTarget int
+}
+
+// ValidateAndDecideWinner checks set scores under full-set rules and returns
+// winner side (1|2). Supports best-of-1 and best-of-3.
 func ValidateAndDecideWinner(sets []SetScore) (winner int, text string, err error) {
+	return ValidateAndDecideWinnerWithRules(sets, ScoreRules{})
+}
+
+// ValidateAndDecideWinnerWithRules checks set scores under optional short-set
+// regulations. Overshooting the game target never rejects a clear winner.
+func ValidateAndDecideWinnerWithRules(sets []SetScore, rules ScoreRules) (winner int, text string, err error) {
 	if len(sets) == 0 {
 		return 0, "", ErrEmptyScore
 	}
@@ -44,7 +57,7 @@ func ValidateAndDecideWinner(sets []SetScore) (winner int, text string, err erro
 		}
 		// Match TB: deciding 3rd set, or the only set when it is a super TB (to 10).
 		allowMatchTB := i == 2 || (len(sets) == 1 && (set.Side1 >= 10 || set.Side2 >= 10))
-		if !validSet(set, allowMatchTB) {
+		if !validSet(set, allowMatchTB, rules.GameTarget) {
 			return 0, "", fmt.Errorf("%w: некорректный сет %d (%d:%d)", ErrInvalidScore, i+1, set.Side1, set.Side2)
 		}
 		if set.Side1 > set.Side2 {
@@ -88,7 +101,27 @@ func ValidateAndDecideWinner(sets []SetScore) (winner int, text string, err erro
 	return winner, strings.Join(parts, ", "), nil
 }
 
-func validSet(set SetScore, allowMatchTB bool) bool {
+func validSet(set SetScore, allowMatchTB bool, gameTarget int) bool {
+	if validFullSet(set, allowMatchTB) {
+		return true
+	}
+	// Short-set regulation: first to N. Overshoot past N is also accepted
+	// when the winner is clear (players kept scoring after the target).
+	if gameTarget <= 0 {
+		return false
+	}
+	a, b := set.Side1, set.Side2
+	if a == b {
+		return false
+	}
+	hi := a
+	if b > a {
+		hi = b
+	}
+	return hi >= gameTarget
+}
+
+func validFullSet(set SetScore, allowMatchTB bool) bool {
 	a, b := set.Side1, set.Side2
 	if a < b {
 		a, b = b, a
