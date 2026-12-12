@@ -334,7 +334,7 @@ func (s *Server) handleGetPublicTournament(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
 		return
 	}
-	hidden, _ := s.isTournamentHidden(r.Context(), tour.ID)
+	hidden, _ := s.isTournamentHidden(r.Context(), tour.ClubID, tour.ID)
 	if tour.Status == sqlc.TournamentStatusDraft || hidden {
 		user := auth.UserFromContext(r.Context())
 		if user == nil || !auth.IsOrganizerOrAbove(user.Role) {
@@ -356,8 +356,8 @@ func (s *Server) handleGetPublicTournament(w http.ResponseWriter, r *http.Reques
 	clubSlug, clubName := s.currentClubMeta(r)
 	tj := s.withTournamentCreator(r.Context(), withClubMeta(tournamentFromRow(tour, regsText), clubSlug, clubName))
 	tj.Venue = publicVenue(tj.Venue)
-	tj.Winners, _ = s.listTournamentPlaces(r.Context(), s.currentClubID(r), tour.ID)
-	images, err := s.listTournamentImages(r, tour.ID)
+	tj.Winners, _ = s.listTournamentPlaces(r.Context(), tour.ClubID, tour.ID)
+	images, err := s.listTournamentImages(r, tour.ClubID, tour.ID)
 	if err != nil {
 		images = []tournamentImageJSON{}
 	}
@@ -470,10 +470,10 @@ func (s *Server) handleGetOrganizerTournament(w http.ResponseWriter, r *http.Req
 	tj := s.withTournamentCreator(r.Context(), withClubMeta(tournamentFromRow(tour, regsText), clubSlug, clubName))
 	tj.ConfirmedCount = &confirmed
 	tj.WaitlistCount = &waitlist
-	tj.Hidden, _ = s.isTournamentHidden(r.Context(), tour.ID)
+	tj.Hidden, _ = s.isTournamentHidden(r.Context(), tour.ClubID, tour.ID)
 	tj.Winners, _ = s.listTournamentPlaces(r.Context(), tour.ClubID, tour.ID)
 	s.attachPlacesSuggestion(r.Context(), tour, &tj)
-	images, err := s.listTournamentImages(r, tour.ID)
+	images, err := s.listTournamentImages(r, tour.ClubID, tour.ID)
 	if err != nil {
 		images = []tournamentImageJSON{}
 	}

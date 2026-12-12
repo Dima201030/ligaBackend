@@ -726,7 +726,7 @@ func (s *Server) loadPublicTournament(r *http.Request) (sqlc.Tournament, error) 
 	if err != nil {
 		return sqlc.Tournament{}, err
 	}
-	hidden, _ := s.isTournamentHidden(r.Context(), tour.ID)
+	hidden, _ := s.isTournamentHidden(r.Context(), tour.ClubID, tour.ID)
 	if tour.Status == sqlc.TournamentStatusDraft || hidden {
 		return sqlc.Tournament{}, pgx.ErrNoRows
 	}

@@ -66,11 +66,11 @@ func (s *Server) currentClubIDFromContext(ctx context.Context) pgtype.UUID {
 	return clubs.DefaultUUID()
 }
 
-func (s *Server) isTournamentHidden(ctx context.Context, id pgtype.UUID) (bool, error) {
+func (s *Server) isTournamentHidden(ctx context.Context, clubID, id pgtype.UUID) (bool, error) {
 	var hidden bool
 	err := s.store.Pool.QueryRow(ctx,
 		`SELECT is_hidden FROM tournaments WHERE club_id = $1 AND id = $2`,
-		s.currentClubIDFromContext(ctx), id).Scan(&hidden)
+		clubID, id).Scan(&hidden)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, pgx.ErrNoRows
 	}
@@ -98,6 +98,16 @@ func (s *Server) handleSetTournamentVisibility(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	tour, err := s.loadClubTournament(r, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось изменить видимость")
+		return
+	}
+
 	tx, err := s.store.Pool.Begin(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось изменить видимость")
@@ -105,7 +115,9 @@ func (s *Server) handleSetTournamentVisibility(w http.ResponseWriter, r *http.Re
 	}
 	defer tx.Rollback(r.Context())
 
-	clubID := s.currentClubID(r)
+	// Use the tournament's club, not the request header tenant — organizers
+	// manage cross-club cards without a global current-club switcher.
+	clubID := tour.ClubID
 	var title string
 	if err := tx.QueryRow(r.Context(),
 		`UPDATE tournaments SET is_hidden = $1, updated_at = now()
@@ -152,6 +164,16 @@ func (s *Server) handleDeleteTournament(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	tour, err := s.loadClubTournament(r, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить турнир")
+		return
+	}
+
 	tx, err := s.store.Pool.Begin(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить турнир")
@@ -159,7 +181,7 @@ func (s *Server) handleDeleteTournament(w http.ResponseWriter, r *http.Request) 
 	}
 	defer tx.Rollback(r.Context())
 
-	clubID := s.currentClubID(r)
+	clubID := tour.ClubID
 	var title, slug string
 	if err := tx.QueryRow(r.Context(),
 		`DELETE FROM tournaments WHERE id = $1 AND club_id = $2

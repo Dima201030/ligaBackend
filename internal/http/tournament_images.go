@@ -21,12 +21,12 @@ type tournamentImageJSON struct {
 }
 
 // listTournamentImages returns the gallery for a tournament, oldest first.
-func (s *Server) listTournamentImages(r *http.Request, tournamentID pgtype.UUID) ([]tournamentImageJSON, error) {
+func (s *Server) listTournamentImages(r *http.Request, clubID, tournamentID pgtype.UUID) ([]tournamentImageJSON, error) {
 	rows, err := s.store.Pool.Query(r.Context(), `
 		SELECT id, file_id, url, created_at
 		FROM tournament_images
 		WHERE club_id = $1 AND tournament_id = $2
-		ORDER BY sort_order, created_at`, s.currentClubID(r), tournamentID)
+		ORDER BY sort_order, created_at`, clubID, tournamentID)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,8 @@ func (s *Server) handleUploadTournamentImage(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор турнира")
 		return
 	}
-	if _, err := s.loadClubTournament(r, tournamentID); err != nil {
+	tour, err := s.loadClubTournament(r, tournamentID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
 			return
@@ -72,11 +73,12 @@ func (s *Server) handleUploadTournamentImage(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
 		return
 	}
+	clubID := tour.ClubID
 
 	var count int64
 	if err := s.store.Pool.QueryRow(r.Context(),
 		`SELECT count(*) FROM tournament_images WHERE club_id = $1 AND tournament_id = $2`,
-		s.currentClubID(r), tournamentID).Scan(&count); err != nil {
+		clubID, tournamentID).Scan(&count); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить галерею")
 		return
 	}
@@ -85,7 +87,7 @@ func (s *Server) handleUploadTournamentImage(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	fileRow, url, err := s.uploadAndCreate(r, actor.ID)
+	fileRow, url, err := s.uploadAndCreate(r, actor.ID, clubID)
 	if err != nil {
 		mapUploadError(w, err)
 		return
@@ -97,7 +99,7 @@ func (s *Server) handleUploadTournamentImage(w http.ResponseWriter, r *http.Requ
 		INSERT INTO tournament_images (club_id, tournament_id, file_id, url, sort_order)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, created_at`,
-		s.currentClubID(r), tournamentID, fileRow.ID, url, count).Scan(&id, &created)
+		clubID, tournamentID, fileRow.ID, url, count).Scan(&id, &created)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить изображение")
 		return
@@ -124,9 +126,18 @@ func (s *Server) handleDeleteTournamentImage(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор изображения")
 		return
 	}
+	tour, err := s.loadClubTournament(r, tournamentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить изображение")
+		return
+	}
 	tag, err := s.store.Pool.Exec(r.Context(),
 		`DELETE FROM tournament_images WHERE club_id = $1 AND tournament_id = $2 AND id = $3`,
-		s.currentClubID(r), tournamentID, imageID)
+		tour.ClubID, tournamentID, imageID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить изображение")
 		return

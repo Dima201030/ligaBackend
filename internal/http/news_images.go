@@ -98,7 +98,7 @@ func (s *Server) handleUploadNewsImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fileRow, url, err := s.uploadAndCreate(r, actor.ID)
+	fileRow, url, err := s.uploadAndCreate(r, actor.ID, s.currentClubID(r))
 	if err != nil {
 		mapUploadError(w, err)
 		return
