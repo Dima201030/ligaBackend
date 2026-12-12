@@ -159,6 +159,62 @@ func (c Config) RubberLabel(i int) string {
 	return fmt.Sprintf("Одиночка %d", i+1)
 }
 
+// NextRubberLabel builds the next auto label for kind among existing rubbers.
+func (c Config) NextRubberLabel(kind string) string {
+	n := 0
+	for _, r := range c.Rubbers {
+		if r.Kind == kind {
+			n++
+		}
+	}
+	if kind == "doubles" {
+		return fmt.Sprintf("Пара %d", n+1)
+	}
+	return fmt.Sprintf("Одиночка %d", n+1)
+}
+
+// AppendRubber returns a copy of cfg with one mini-match added.
+// If early win_target would ignore the new rubber, win_target becomes 0 (play all).
+func AppendRubber(cfg Config, kind, label string) (Config, error) {
+	kind = strings.TrimSpace(kind)
+	if kind != "singles" && kind != "doubles" {
+		return Config{}, fmt.Errorf("мини-матч должен быть одиночным или парным")
+	}
+	if len(cfg.Rubbers) >= MaxRubbersPerTie {
+		return Config{}, fmt.Errorf("в одной встрече может быть не больше %d мини-матчей", MaxRubbersPerTie)
+	}
+	label = strings.TrimSpace(label)
+	if label == "" {
+		label = cfg.NextRubberLabel(kind)
+	}
+	out := cfg
+	out.Rubbers = append(append([]Rubber{}, cfg.Rubbers...), Rubber{Kind: kind, Label: label})
+	if out.WinTarget > 0 {
+		// Mid-meeting add must keep the new rubber decisive: play every mini-match.
+		out.WinTarget = 0
+	}
+	if out.MaxRubbersPerPlayer > len(out.Rubbers) {
+		out.MaxRubbersPerPlayer = len(out.Rubbers)
+	}
+	if out.PlayerCanPlayMultiple && out.MaxRubbersPerPlayer < 1 {
+		out.MaxRubbersPerPlayer = 1
+	}
+	normalizeConfig(&out)
+	if err := validateConfig(out); err != nil {
+		need := out.MinPlayersToField()
+		if need > out.RosterMax && need <= 30 {
+			out.RosterMax = need
+			normalizeConfig(&out)
+			if err := validateConfig(out); err != nil {
+				return Config{}, err
+			}
+			return out, nil
+		}
+		return Config{}, err
+	}
+	return out, nil
+}
+
 // ParseConfig decodes and validates the JSON stored in tournaments.team_config.
 // An empty object means the default regulation.
 func ParseConfig(raw []byte) (Config, error) {

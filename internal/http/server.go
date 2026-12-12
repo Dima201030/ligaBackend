@@ -160,6 +160,7 @@ func NewWithOptions(opts Options) *Server {
 		r.Put("/team-ties/{tieId}/lineup", s.handleSaveTeamTieLineup)
 		r.Put("/team-ties/{tieId}/pairings", s.handleSaveTeamTiePairings)
 		r.Post("/team-ties/{tieId}/pairings/suggest", s.handleSuggestTeamTiePairings)
+		r.Post("/team-ties/{tieId}/rubbers", s.handleAddTeamTieRubber)
 		r.Post("/team-ties/{tieId}/lineup/publish", s.handlePublishTeamTieLineup)
 		r.Post("/team-ties/{tieId}/lineup/unpublish", s.handleUnpublishTeamTieLineup)
 		r.Get("/matches", s.handleListOrganizerMatches)

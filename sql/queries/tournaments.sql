@@ -199,3 +199,10 @@ SELECT COUNT(*)::int AS count
 FROM tournaments
 WHERE club_id = $1
   AND status NOT IN ('completed', 'cancelled');
+
+-- name: UpdateTournamentTeamConfig :one
+UPDATE tournaments SET
+    team_config = $2,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;

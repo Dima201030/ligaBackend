@@ -67,6 +67,51 @@ func TestParseConfigRejectsBadTemplates(t *testing.T) {
 	}
 }
 
+func TestPlanBracketMigration(t *testing.T) {
+	plan, err := PlanBracketMigration(DefaultConfig(), []BracketMatch{
+		{MatchID: "m1", RoundLabel: "Пара 1", HomePlayerID: "a", HomePartnerID: "b", AwayPlayerID: "c", AwayPartnerID: "d"},
+		{MatchID: "m2", IsBye: true},
+		{MatchID: "m3", RoundLabel: "Одиночка 1", HomePlayerID: "a", AwayPlayerID: "c"},
+	})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if len(plan.Rubbers) != 2 || plan.SkippedBye != 1 {
+		t.Fatalf("rubbers=%d bye=%d", len(plan.Rubbers), plan.SkippedBye)
+	}
+	if plan.Rubbers[0].Kind != "doubles" || plan.Rubbers[1].Kind != "singles" {
+		t.Fatalf("kinds = %s,%s", plan.Rubbers[0].Kind, plan.Rubbers[1].Kind)
+	}
+	if plan.Config.WinTarget != 0 {
+		t.Fatalf("win_target = %d", plan.Config.WinTarget)
+	}
+}
+
+func TestAppendRubberMidMeeting(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.WinTarget = 2
+	next, err := AppendRubber(cfg, "doubles", "")
+	if err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	if len(next.Rubbers) != 4 {
+		t.Fatalf("rubbers = %d, want 4", len(next.Rubbers))
+	}
+	if next.Rubbers[3].Kind != "doubles" || next.Rubbers[3].Label != "Пара 2" {
+		t.Fatalf("new rubber = %+v", next.Rubbers[3])
+	}
+	if next.WinTarget != 0 {
+		t.Fatalf("win_target = %d, want 0 so new rubber stays decisive", next.WinTarget)
+	}
+	next, err = AppendRubber(next, "singles", "Тай-брейк")
+	if err != nil {
+		t.Fatalf("append singles: %v", err)
+	}
+	if next.Rubbers[4].Label != "Тай-брейк" {
+		t.Fatalf("label = %q", next.Rubbers[4].Label)
+	}
+}
+
 func TestParseConfigAllRubbersAllowed(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{
 		"roster_min": 4, "roster_max": 6,
