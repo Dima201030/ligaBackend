@@ -274,6 +274,53 @@ func TestSuggestPairingsInterTeam(t *testing.T) {
 	}
 }
 
+func TestSuggestPairingsUnequalRosters(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.MinRoster() != 3 {
+		t.Fatalf("min roster = %d, want 3", cfg.MinRoster())
+	}
+	home := []RatedPlayer{
+		{PlayerID: "h1", Rating: 1600},
+		{PlayerID: "h2", Rating: 1500},
+		{PlayerID: "h3", Rating: 1400},
+	}
+	away := []RatedPlayer{
+		{PlayerID: "a1", Rating: 1700},
+		{PlayerID: "a2", Rating: 1600},
+		{PlayerID: "a3", Rating: 1500},
+		{PlayerID: "a4", Rating: 1400},
+		{PlayerID: "a5", Rating: 1300},
+	}
+	if len(home) == len(away) {
+		t.Fatal("fixture must use unequal headcounts")
+	}
+	if len(home) < cfg.MinRoster() || len(away) < cfg.MinRoster() {
+		t.Fatal("both sides must clear the shared floor")
+	}
+	if len(home) > cfg.RosterMax || len(away) > cfg.RosterMax {
+		t.Fatal("both sides must stay under roster_max")
+	}
+	out, err := SuggestPairings(cfg, home, away)
+	if err != nil {
+		t.Fatalf("unequal 3v5 must succeed: %v", err)
+	}
+	if len(out) != len(cfg.Rubbers) {
+		t.Fatalf("rubbers = %d, want %d", len(out), len(cfg.Rubbers))
+	}
+	for _, r := range out {
+		for _, id := range []string{r.HomePlayerID, r.HomePartnerID} {
+			if id != "" && strings.HasPrefix(id, "a") {
+				t.Fatalf("home side got away player: %+v", r)
+			}
+		}
+		for _, id := range []string{r.AwayPlayerID, r.AwayPartnerID} {
+			if id != "" && strings.HasPrefix(id, "h") {
+				t.Fatalf("away side got home player: %+v", r)
+			}
+		}
+	}
+}
+
 func TestParseConfigGameTarget(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{
 		"roster_min": 3, "roster_max": 8,

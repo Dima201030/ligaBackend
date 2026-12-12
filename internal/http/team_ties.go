@@ -197,6 +197,9 @@ func (s *Server) handleGenerateTeamTies(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить составы")
 		return
 	}
+	// Each team is checked independently against the shared floor. Opposing
+	// teams may differ in headcount (e.g. 3 and 5) as long as every active
+	// team meets MinRoster(); equal sizes are not required.
 	perTeam := map[string]int{}
 	for _, m := range members {
 		perTeam[uuidString(m.TeamID)]++
