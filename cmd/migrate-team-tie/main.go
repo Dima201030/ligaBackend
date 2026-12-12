@@ -1,13 +1,21 @@
 // Command migrate-team-tie folds a draft individual bracket into one team meeting
 // (team_tie + team_tie_rubbers + pairings) for a tournament.
 //
-// Usage:
+// Usage (dry-run default):
 //
 //	DATABASE_URL=... go run ./cmd/migrate-team-tie \
 //	  -tournament 8e0e5a8a-f4f9-4209-98d1-ce60efa80422
 //
-// Dry-run by default. Pass -apply to write. Optional -home/-away team UUIDs
-// when more than two teams exist.
+// Apply on Pi after merge (Mac SSH), only when dry-run result is not
+// already_in_team_system / nothing_to_migrate:
+//
+//	ssh dima@91.223.89.199 'cd ~/ligaBackend && \
+//	  DATABASE_URL="$(grep ^DATABASE_URL= .env | cut -d= -f2-)" \
+//	  go run ./cmd/migrate-team-tie \
+//	  -tournament 8e0e5a8a-f4f9-4209-98d1-ce60efa80422 -apply'
+//
+// Optional -home/-away team UUIDs when more than two teams exist.
+// Kaliningrad dump 2026-12-13: already team_ties+9 rubbers → apply not needed.
 package main
 
 import (
@@ -167,7 +175,12 @@ func main() {
 	report["total_matches"] = len(matches)
 
 	if len(draft) == 0 {
-		report["result"] = "nothing_to_migrate"
+		if len(ties) > 0 && len(linked) > 0 {
+			report["result"] = "already_in_team_system"
+			report["hint"] = "team_ties + rubbers уже есть; пары назначаются через organizer UI / pairings API. migrate-team-tie -apply не нужен."
+		} else {
+			report["result"] = "nothing_to_migrate"
+		}
 		printJSON(report)
 		return
 	}
