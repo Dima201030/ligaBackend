@@ -43,6 +43,7 @@ var (
 	ErrSideIncomplete     = errors.New("side incomplete")
 	ErrInvalidSlot        = errors.New("invalid slot")
 	ErrSlotNotSwappable   = errors.New("slot not swappable")
+	ErrTeamTournament     = errors.New("team tournament uses team ties")
 )
 
 type GenerateInput struct {
@@ -135,6 +136,9 @@ func Generate(ctx context.Context, store *db.Store, in GenerateInput) (sqlc.Tour
 			return sqlc.Tournament{}, bracket.Draw{}, ErrTournamentNotFound
 		}
 		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+	if tour.Type == sqlc.TournamentTypeTeams {
+		return sqlc.Tournament{}, bracket.Draw{}, ErrTeamTournament
 	}
 
 	results, err := q.CountResultMatches(ctx, in.TournamentID)
