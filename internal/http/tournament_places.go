@@ -245,7 +245,7 @@ func (s *Server) handleSetTournamentPlaces(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	clubID := s.currentClubID(r)
+	clubID := tour.ClubID
 	if len(allIDs) > 0 {
 		// Bind canonical text[] + explicit ::uuid[] cast (uuidx.TextArray).
 		// Raw []pgtype.UUID into ANY($n) without cast failed on Pi (RSG places 500).

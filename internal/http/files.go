@@ -100,7 +100,9 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
 		return
 	}
-	row, err := s.store.Queries.GetFileByClubAndID(r.Context(), sqlc.GetFileByClubAndIDParams{ClubID: s.currentClubID(r), ID: id})
+	// Public media URLs are capability-style (/api/files/{uuid}) and must work
+	// across clubs: <img> cannot send X-Club-Slug for a non-default tenant.
+	row, err := s.store.Queries.GetFileByID(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "not_found", "Файл не найден")
@@ -150,7 +152,8 @@ func (s *Server) handleClearTournamentCover(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор турнира")
 		return
 	}
-	if _, err := s.loadClubTournament(r, tournamentID); err != nil {
+	tour, err := s.loadClubTournament(r, tournamentID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
 			return
@@ -159,7 +162,7 @@ func (s *Server) handleClearTournamentCover(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	row, err := s.store.Queries.ClearTournamentCover(r.Context(), sqlc.ClearTournamentCoverParams{
-		ClubID: s.currentClubID(r),
+		ClubID: tour.ClubID,
 		ID:     tournamentID,
 	})
 	if err != nil {
@@ -204,9 +207,11 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 		return
 	}
 
+	clubID := s.currentClubID(r)
 	switch kind {
 	case "tournament":
-		if _, err := s.loadClubTournament(r, entityID); err != nil {
+		tour, err := s.loadClubTournament(r, entityID)
+		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
 				return
@@ -214,6 +219,7 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
 			return
 		}
+		clubID = tour.ClubID
 	case "news":
 		if _, err := s.loadClubNews(r, entityID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -246,13 +252,12 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 		return
 	}
 
-	fileRow, url, err := s.uploadAndCreate(r, actor.ID)
+	fileRow, url, err := s.uploadAndCreate(r, actor.ID, clubID)
 	if err != nil {
 		mapUploadError(w, err)
 		return
 	}
 
-	clubID := s.currentClubID(r)
 	switch kind {
 	case "tournament":
 		row, err := s.store.Queries.SetTournamentCover(r.Context(), sqlc.SetTournamentCoverParams{
@@ -335,7 +340,7 @@ func (s *Server) attachCover(w http.ResponseWriter, r *http.Request, kind string
 	}
 }
 
-func (s *Server) uploadAndCreate(r *http.Request, actorID pgtype.UUID) (sqlc.File, string, error) {
+func (s *Server) uploadAndCreate(r *http.Request, actorID, clubID pgtype.UUID) (sqlc.File, string, error) {
 	max := s.cfg.MaxUploadBytes
 	if max <= 0 {
 		max = 5 << 20
@@ -360,9 +365,12 @@ func (s *Server) uploadAndCreate(r *http.Request, actorID pgtype.UUID) (sqlc.Fil
 	if meta.Height > 0 {
 		height = pgtype.Int4{Int32: int32(meta.Height), Valid: true}
 	}
+	if !clubID.Valid {
+		clubID = s.currentClubID(r)
+	}
 	row, err := s.store.Queries.CreateFile(r.Context(), sqlc.CreateFileParams{
-
-		ClubID: s.currentClubID(r), Bucket: meta.Bucket,
+		ClubID:       clubID,
+		Bucket:       meta.Bucket,
 		Path:         meta.RelPath,
 		OriginalName: meta.OriginalName,
 		Mime:         meta.MIME,
