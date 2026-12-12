@@ -107,3 +107,34 @@ func TestValidateNewsBodyMax(t *testing.T) {
 		t.Fatal("expected body too long")
 	}
 }
+
+func TestParseTournamentWriteTeamConfigTenRubbersNoCreator(t *testing.T) {
+	req := baseTournamentWrite()
+	req.Type = "teams"
+	req.CreatedByID = nil
+	req.TeamConfig = []byte(`{
+		"roster_min": 2, "roster_max": 16,
+		"rubbers": [
+			{"kind":"singles"},{"kind":"singles"},{"kind":"singles"},{"kind":"singles"},{"kind":"singles"},
+			{"kind":"doubles"},{"kind":"doubles"},{"kind":"doubles"},{"kind":"doubles"},{"kind":"doubles"}
+		],
+		"win_target": 0, "allow_draw": false, "tiebreak": "games",
+		"lineup_mode": "blind", "player_can_play_multiple": true, "max_rubbers_per_player": 3
+	}`)
+	parsed, msg := parseTournamentWrite(req, true)
+	if msg != "" {
+		t.Fatalf("expected ok without creator, got %q", msg)
+	}
+	if string(parsed.teamConfig) == "" || string(parsed.teamConfig) == "{}" {
+		t.Fatal("expected normalized team_config")
+	}
+}
+
+func TestParseTournamentWriteRejectsZeroRubbers(t *testing.T) {
+	req := baseTournamentWrite()
+	req.Type = "teams"
+	req.TeamConfig = []byte(`{"rubbers":[],"roster_min":1,"roster_max":4}`)
+	if _, msg := parseTournamentWrite(req, true); msg == "" {
+		t.Fatal("expected validation error for 0 rubbers")
+	}
+}

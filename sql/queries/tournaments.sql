@@ -34,6 +34,7 @@ UPDATE tournaments SET
     cover_url = $19,
     season = $20,
     team_config = $21,
+    created_by = $22,
     updated_at = now()
 WHERE id = $1
 RETURNING *;
@@ -157,6 +158,12 @@ SET created_by = $2,
     updated_at = now()
 WHERE id = $1
   AND created_by IS NULL;
+
+-- name: SetTournamentCreatedBy :exec
+UPDATE tournaments
+SET created_by = $2,
+    updated_at = now()
+WHERE id = $1;
 
 -- name: GetTournamentCreateActor :one
 SELECT actor_id

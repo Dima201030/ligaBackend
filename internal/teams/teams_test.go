@@ -81,6 +81,57 @@ func TestParseConfigAllRubbersAllowed(t *testing.T) {
 	}
 }
 
+func TestParseConfigRubberCountEdges(t *testing.T) {
+	if _, err := ParseConfig([]byte(`{"rubbers":[]}`)); err == nil {
+		t.Fatal("expected error for 0 rubbers")
+	}
+
+	one, err := ParseConfig([]byte(`{
+		"roster_min": 1, "roster_max": 4,
+		"rubbers": [{"kind":"singles","label":"Одиночка"}],
+		"win_target": 1, "allow_draw": false, "tiebreak": "games",
+		"lineup_mode": "blind", "max_rubbers_per_player": 1
+	}`))
+	if err != nil {
+		t.Fatalf("1 rubber: %v", err)
+	}
+	if len(one.Rubbers) != 1 {
+		t.Fatalf("rubbers = %d, want 1", len(one.Rubbers))
+	}
+
+	tenJSON := `{"roster_min":2,"roster_max":16,"rubbers":[`
+	for i := 0; i < 10; i++ {
+		if i > 0 {
+			tenJSON += ","
+		}
+		kind := "singles"
+		if i%3 == 2 {
+			kind = "doubles"
+		}
+		tenJSON += `{"kind":"` + kind + `"}`
+	}
+	tenJSON += `],"win_target":0,"allow_draw":false,"tiebreak":"games","lineup_mode":"open","player_can_play_multiple":true,"max_rubbers_per_player":3}`
+	ten, err := ParseConfig([]byte(tenJSON))
+	if err != nil {
+		t.Fatalf("10 rubbers: %v", err)
+	}
+	if len(ten.Rubbers) != 10 {
+		t.Fatalf("rubbers = %d, want 10", len(ten.Rubbers))
+	}
+
+	tooMany := `{"roster_min":2,"roster_max":30,"rubbers":[`
+	for i := 0; i < MaxRubbersPerTie+1; i++ {
+		if i > 0 {
+			tooMany += ","
+		}
+		tooMany += `{"kind":"singles"}`
+	}
+	tooMany += `],"win_target":0,"allow_draw":true,"tiebreak":"none","lineup_mode":"open","player_can_play_multiple":true,"max_rubbers_per_player":4}`
+	if _, err := ParseConfig([]byte(tooMany)); err == nil {
+		t.Fatalf("expected error for %d rubbers", MaxRubbersPerTie+1)
+	}
+}
+
 func TestOlympicByesAdvance(t *testing.T) {
 	five := []Entry{
 		{TeamID: "a", Name: "A", Seed: intPtr(1)},

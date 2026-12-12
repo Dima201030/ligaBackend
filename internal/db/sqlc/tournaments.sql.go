@@ -957,6 +957,23 @@ func (q *Queries) NextRuleVersion(ctx context.Context, tournamentID pgtype.UUID)
 	return next_version, err
 }
 
+const setTournamentCreatedBy = `-- name: SetTournamentCreatedBy :exec
+UPDATE tournaments
+SET created_by = $2,
+    updated_at = now()
+WHERE id = $1
+`
+
+type SetTournamentCreatedByParams struct {
+	ID        pgtype.UUID
+	CreatedBy pgtype.UUID
+}
+
+func (q *Queries) SetTournamentCreatedBy(ctx context.Context, arg SetTournamentCreatedByParams) error {
+	_, err := q.db.Exec(ctx, setTournamentCreatedBy, arg.ID, arg.CreatedBy)
+	return err
+}
+
 const setTournamentCreatedByIfNull = `-- name: SetTournamentCreatedByIfNull :exec
 UPDATE tournaments
 SET created_by = $2,
@@ -1015,6 +1032,7 @@ UPDATE tournaments SET
     cover_url = $19,
     season = $20,
     team_config = $21,
+    created_by = $22,
     updated_at = now()
 WHERE id = $1
 RETURNING id, club_id, slug, title, description, type, category, surface, format, status, starts_at, ends_at, registration_opens_at, registration_closes_at, venue_name, venue_address, venue_courts, venue_surface, entry_fee, max_participants, cover_url, cover_file_id, season, team_config, created_by, bracket_status, bracket_published_at, bracket_version, bracket_third_place, created_at, updated_at
@@ -1042,6 +1060,7 @@ type UpdateTournamentParams struct {
 	CoverUrl             pgtype.Text
 	Season               int32
 	TeamConfig           []byte
+	CreatedBy            pgtype.UUID
 }
 
 func (q *Queries) UpdateTournament(ctx context.Context, arg UpdateTournamentParams) (Tournament, error) {
@@ -1067,6 +1086,7 @@ func (q *Queries) UpdateTournament(ctx context.Context, arg UpdateTournamentPara
 		arg.CoverUrl,
 		arg.Season,
 		arg.TeamConfig,
+		arg.CreatedBy,
 	)
 	var i Tournament
 	err := row.Scan(

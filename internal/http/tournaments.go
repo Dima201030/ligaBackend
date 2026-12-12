@@ -68,6 +68,9 @@ type tournamentWriteRequest struct {
 	Regulations          string          `json:"regulations"`
 	Season               *int32          `json:"season"`
 	TeamConfig           json.RawMessage `json:"team_config"`
+	// Optional public creator (organizer of the tournament). Empty string clears.
+	// Omitted on create → actor; omitted on update → keep existing.
+	CreatedByID *string `json:"created_by_id"`
 	// Club on the tournament card (preferred over global current-club header).
 	ClubID   *string `json:"club_id"`
 	ClubSlug *string `json:"club_slug"`
@@ -108,8 +111,6 @@ func (s *Server) handleListPublicTournaments(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турниры")
 		return
 	}
-	s.ensureTournamentsCreatedBy(r.Context(), rows)
-
 	hidden, _ := s.hiddenTournamentIDs(r.Context())
 	places, _ := s.allTournamentPlaces(r.Context(), s.currentClubID(r))
 	clubSlug, clubName := s.currentClubMeta(r)
@@ -143,7 +144,6 @@ func (s *Server) writePlatformPublicTournaments(
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турниры")
 		return
 	}
-	s.ensureCreatedByOnPlatformRows(r.Context(), rows)
 	hidden, _ := s.hiddenTournamentIDsAll(r.Context())
 	out := make([]tournamentJSON, 0, len(rows))
 	for _, row := range rows {
@@ -342,7 +342,6 @@ func (s *Server) handleGetPublicTournament(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	s.ensureTournamentCreatedBy(r.Context(), &tour)
 	regsText, _ := s.latestRegulations(r, tour.ID)
 	regs, err := s.store.Queries.ListRegistrationsByTournament(r.Context(), tour.ID)
 	if err != nil {
@@ -412,7 +411,6 @@ func (s *Server) handleListOrganizerTournaments(w http.ResponseWriter, r *http.R
 	for _, item := range listedRows {
 		tours = append(tours, item.tour)
 	}
-	s.ensureTournamentsCreatedBy(r.Context(), tours)
 	hidden, _ := s.hiddenTournamentIDsAll(r.Context())
 	out := make([]tournamentJSON, 0, len(listedRows))
 	for _, item := range listedRows {
@@ -443,7 +441,6 @@ func (s *Server) handleGetOrganizerTournament(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
 		return
 	}
-	s.ensureTournamentCreatedBy(r.Context(), &tour)
 	regsText, _ := s.latestRegulations(r, tour.ID)
 	regs, err := s.store.Queries.ListOrganizerRegistrationsByTournament(r.Context(), tour.ID)
 	if err != nil {
@@ -776,6 +773,12 @@ func (s *Server) handleCreateTournament(w http.ResponseWriter, r *http.Request) 
 		slug = base + "-" + strconv.Itoa(i+2)
 	}
 
+	createdBy, creatorMsg := s.resolveTournamentCreatorID(ctx, req.CreatedByID, actor.ID)
+	if creatorMsg != "" {
+		writeError(w, http.StatusBadRequest, "validation", creatorMsg)
+		return
+	}
+
 	tx, err := s.store.Pool.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать турнир")
@@ -806,7 +809,7 @@ func (s *Server) handleCreateTournament(w http.ResponseWriter, r *http.Request) 
 		MaxParticipants:      parsed.maxParticipants,
 		CoverUrl:             parsed.coverURL,
 		Season:               parsed.season,
-		CreatedBy:            actor.ID,
+		CreatedBy:            createdBy,
 		TeamConfig:           parsed.teamConfig,
 	})
 	if err != nil {
@@ -933,6 +936,12 @@ func (s *Server) handleUpdateTournament(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	createdBy, creatorMsg := s.resolveTournamentCreatorID(ctx, req.CreatedByID, before.CreatedBy)
+	if creatorMsg != "" {
+		writeError(w, http.StatusBadRequest, "validation", creatorMsg)
+		return
+	}
+
 	tour, err := q.UpdateTournament(ctx, sqlc.UpdateTournamentParams{
 		ID:                   id,
 		Title:                parsed.title,
@@ -955,6 +964,7 @@ func (s *Server) handleUpdateTournament(w http.ResponseWriter, r *http.Request) 
 		CoverUrl:             parsed.coverURL,
 		Season:               parsed.season,
 		TeamConfig:           parsed.teamConfig,
+		CreatedBy:            createdBy,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить турнир")
@@ -1023,7 +1033,6 @@ func (s *Server) handleUpdateTournament(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	s.ensureTournamentCreatedBy(r.Context(), &tour)
 	regs, _ := s.latestRegulations(r, tour.ID)
 	clubSlug, clubName := "", ""
 	if clubRow, clubErr := s.store.Queries.GetClubByID(r.Context(), tour.ClubID); clubErr == nil {

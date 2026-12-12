@@ -12,6 +12,10 @@ import (
 	"strings"
 )
 
+// MaxRubbersPerTie is a safety ceiling for organizer-configured mini-matches.
+// Organizers freely choose singles/doubles counts; this only blocks runaway payloads.
+const MaxRubbersPerTie = 32
+
 // Rubber is one mini-match template inside a team tie.
 type Rubber struct {
 	Kind  string `json:"kind"`
@@ -169,8 +173,8 @@ func validateConfig(c Config) error {
 	if len(c.Rubbers) == 0 {
 		return fmt.Errorf("добавьте хотя бы один мини-матч")
 	}
-	if len(c.Rubbers) > 9 {
-		return fmt.Errorf("в одной встрече может быть не больше девяти мини-матчей")
+	if len(c.Rubbers) > MaxRubbersPerTie {
+		return fmt.Errorf("в одной встрече может быть не больше %d мини-матчей", MaxRubbersPerTie)
 	}
 	for _, r := range c.Rubbers {
 		if r.Kind != "singles" && r.Kind != "doubles" {
