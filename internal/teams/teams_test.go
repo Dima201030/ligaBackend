@@ -280,6 +280,65 @@ func TestConfigFromCounts(t *testing.T) {
 	}
 }
 
+func TestCheckSaveAppearanceLimitsUnlimited(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxRubbersPerPlayer = 2
+	used := map[string]int{
+		"player-home": 9,
+		"player-away": 7,
+	}
+	if err := CheckSaveAppearanceLimits(cfg, used); err != nil {
+		t.Fatalf("save must not cap appearances: %v", err)
+	}
+}
+
+func TestSuggestionAppearanceLimitAllowsFullMeeting(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxRubbersPerPlayer = 1
+	cfg.PlayerCanPlayMultiple = true
+	if got := SuggestionAppearanceLimit(cfg, 5); got != 5 {
+		t.Fatalf("limit = %d, want 5", got)
+	}
+	cfg.PlayerCanPlayMultiple = false
+	if got := SuggestionAppearanceLimit(cfg, 5); got != 1 {
+		t.Fatalf("limit = %d, want 1", got)
+	}
+}
+
+func TestSuggestPairingsReusesBeyondConfigMax(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxRubbersPerPlayer = 1
+	cfg.PlayerCanPlayMultiple = true
+	cfg.Rubbers = []Rubber{
+		{Kind: "singles", Label: "О1"},
+		{Kind: "singles", Label: "О2"},
+		{Kind: "singles", Label: "О3"},
+		{Kind: "singles", Label: "О4"},
+	}
+	home := []RatedPlayer{
+		{PlayerID: "h1", Rating: 1600},
+		{PlayerID: "h2", Rating: 1500},
+	}
+	away := []RatedPlayer{
+		{PlayerID: "a1", Rating: 1580},
+		{PlayerID: "a2", Rating: 1480},
+	}
+	out, err := SuggestPairings(cfg, home, away)
+	if err != nil {
+		t.Fatalf("must reuse players beyond max_rubbers_per_player=1: %v", err)
+	}
+	if len(out) != 4 {
+		t.Fatalf("len = %d, want 4", len(out))
+	}
+	homeCount := map[string]int{}
+	for _, r := range out {
+		homeCount[r.HomePlayerID]++
+	}
+	if homeCount["h1"] < 2 {
+		t.Fatalf("expected h1 reuse, got %v", homeCount)
+	}
+}
+
 func TestSuggestPairingsInterTeam(t *testing.T) {
 	cfg := DefaultConfig()
 	home := []RatedPlayer{
