@@ -1012,9 +1012,38 @@ func (s *Server) handleSuggestTeamTiePairings(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить мини-матчи")
 		return
 	}
+	matchIDs := make([]pgtype.UUID, 0, len(rows))
+	for _, row := range rows {
+		if row.MatchID.Valid {
+			matchIDs = append(matchIDs, row.MatchID)
+		}
+	}
+	sidesByMatch := map[string]map[int16]sqlc.MatchSide{}
+	if len(matchIDs) > 0 {
+		sides, err := s.store.Queries.ListMatchSidesByMatchIDs(r.Context(), matchIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить стороны матчей")
+			return
+		}
+		for _, side := range sides {
+			mid := uuidString(side.MatchID)
+			if sidesByMatch[mid] == nil {
+				sidesByMatch[mid] = map[int16]sqlc.MatchSide{}
+			}
+			sidesByMatch[mid][side.Side] = side
+		}
+	}
 	templates := make([]teams.Rubber, 0, len(rows))
 	for _, row := range rows {
-		templates = append(templates, teams.Rubber{Kind: row.Kind, Label: cfg.RubberLabel(int(row.Position) - 1)})
+		label := cfg.RubberLabel(int(row.Position) - 1)
+		if label == "" {
+			if row.Kind == "doubles" {
+				label = fmt.Sprintf("Пара %d", row.Position)
+			} else {
+				label = fmt.Sprintf("Одиночка %d", row.Position)
+			}
+		}
+		templates = append(templates, teams.Rubber{Kind: row.Kind, Label: label})
 	}
 	suggested, err := teams.SuggestPairingsForRubbers(cfg, templates, home, away)
 	if err != nil {
@@ -1022,7 +1051,7 @@ func (s *Server) handleSuggestTeamTiePairings(w http.ResponseWriter, r *http.Req
 		return
 	}
 	// Preserve recorded results: only return suggestions for open rubbers,
-	// and keep finished slots as currently assigned.
+	// and keep finished slots as currently assigned (rubber cols or match_sides).
 	out := make([]teams.SuggestedRubber, 0, len(rows))
 	byPos := map[int]teams.SuggestedRubber{}
 	for _, item := range suggested {
@@ -1035,20 +1064,28 @@ func (s *Server) handleSuggestTeamTiePairings(w http.ResponseWriter, r *http.Req
 			status = string(row.MatchStatus.MatchStatus)
 		}
 		if rubberFinished(status) {
-			item := teams.SuggestedRubber{Position: pos, Kind: row.Kind}
-			if row.HomePlayerID.Valid {
-				item.HomePlayerID = uuidString(row.HomePlayerID)
+			matchID := ""
+			if row.MatchID.Valid {
+				matchID = uuidString(row.MatchID)
 			}
-			if row.HomePartnerID.Valid {
-				item.HomePartnerID = uuidString(row.HomePartnerID)
-			}
-			if row.AwayPlayerID.Valid {
-				item.AwayPlayerID = uuidString(row.AwayPlayerID)
-			}
-			if row.AwayPartnerID.Valid {
-				item.AwayPartnerID = uuidString(row.AwayPartnerID)
-			}
-			out = append(out, item)
+			homeSide := sidesByMatch[matchID][1]
+			awaySide := sidesByMatch[matchID][2]
+			home := teams.CoalesceSidePlayers(
+				teams.SidePlayers{PlayerID: optionalUUIDString(row.HomePlayerID), PartnerID: optionalUUIDString(row.HomePartnerID)},
+				teams.SidePlayers{PlayerID: optionalUUIDString(homeSide.PlayerID), PartnerID: optionalUUIDString(homeSide.PartnerID)},
+			)
+			away := teams.CoalesceSidePlayers(
+				teams.SidePlayers{PlayerID: optionalUUIDString(row.AwayPlayerID), PartnerID: optionalUUIDString(row.AwayPartnerID)},
+				teams.SidePlayers{PlayerID: optionalUUIDString(awaySide.PlayerID), PartnerID: optionalUUIDString(awaySide.PartnerID)},
+			)
+			out = append(out, teams.SuggestedRubber{
+				Position:      pos,
+				Kind:          row.Kind,
+				HomePlayerID:  home.PlayerID,
+				HomePartnerID: home.PartnerID,
+				AwayPlayerID:  away.PlayerID,
+				AwayPartnerID: away.PartnerID,
+			})
 			continue
 		}
 		if item, ok := byPos[pos]; ok {
@@ -1572,12 +1609,40 @@ func (s *Server) buildTeamTie(ctx context.Context, tour sqlc.Tournament, tie sql
 	if err != nil {
 		return teamTieJSON{}, err
 	}
+	matchIDs := make([]pgtype.UUID, 0, len(rubbers))
 	for _, row := range rubbers {
+		if row.MatchID.Valid {
+			matchIDs = append(matchIDs, row.MatchID)
+		}
+	}
+	sidesByMatch := map[string]map[int16]sqlc.MatchSide{}
+	if len(matchIDs) > 0 {
+		sides, err := s.store.Queries.ListMatchSidesByMatchIDs(ctx, matchIDs)
+		if err != nil {
+			return teamTieJSON{}, err
+		}
+		for _, side := range sides {
+			mid := uuidString(side.MatchID)
+			if sidesByMatch[mid] == nil {
+				sidesByMatch[mid] = map[int16]sqlc.MatchSide{}
+			}
+			sidesByMatch[mid][side.Side] = side
+		}
+	}
+	for _, row := range rubbers {
+		label := cfg.RubberLabel(int(row.Position) - 1)
+		if label == "" {
+			if row.Kind == "doubles" {
+				label = fmt.Sprintf("Пара %d", row.Position)
+			} else {
+				label = fmt.Sprintf("Одиночка %d", row.Position)
+			}
+		}
 		item := teamRubberJSON{
 			ID:       uuidString(row.ID),
 			Position: int(row.Position),
 			Kind:     row.Kind,
-			Label:    cfg.RubberLabel(int(row.Position) - 1),
+			Label:    label,
 			Home:     []lineupPlayerJSON{},
 			Away:     []lineupPlayerJSON{},
 		}
@@ -1605,12 +1670,41 @@ func (s *Server) buildTeamTie(ctx context.Context, tour sqlc.Tournament, tie sql
 			item.Court = &court
 		}
 		if !hidden || organizer {
-			item.Home = lineupPlayers(row.HomePlayerID, row.HomePartnerID, playerName, playerTeam, tie.HomeTeamID)
-			item.Away = lineupPlayers(row.AwayPlayerID, row.AwayPartnerID, playerName, playerTeam, tie.AwayTeamID)
+			homeSide := sidesByMatch[item.MatchID][1]
+			awaySide := sidesByMatch[item.MatchID][2]
+			home := teams.CoalesceSidePlayers(
+				teams.SidePlayers{PlayerID: optionalUUIDString(row.HomePlayerID), PartnerID: optionalUUIDString(row.HomePartnerID)},
+				teams.SidePlayers{PlayerID: optionalUUIDString(homeSide.PlayerID), PartnerID: optionalUUIDString(homeSide.PartnerID)},
+			)
+			away := teams.CoalesceSidePlayers(
+				teams.SidePlayers{PlayerID: optionalUUIDString(row.AwayPlayerID), PartnerID: optionalUUIDString(row.AwayPartnerID)},
+				teams.SidePlayers{PlayerID: optionalUUIDString(awaySide.PlayerID), PartnerID: optionalUUIDString(awaySide.PartnerID)},
+			)
+			item.Home = lineupPlayers(parseOptionalPlayerUUID(home.PlayerID), parseOptionalPlayerUUID(home.PartnerID), playerName, playerTeam, tie.HomeTeamID)
+			item.Away = lineupPlayers(parseOptionalPlayerUUID(away.PlayerID), parseOptionalPlayerUUID(away.PartnerID), playerName, playerTeam, tie.AwayTeamID)
 		}
 		out.Rubbers = append(out.Rubbers, item)
 	}
 	return out, nil
+}
+
+func optionalUUIDString(id pgtype.UUID) string {
+	if !id.Valid {
+		return ""
+	}
+	return uuidString(id)
+}
+
+func parseOptionalPlayerUUID(raw string) pgtype.UUID {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return pgtype.UUID{}
+	}
+	id, err := parseUUID(raw)
+	if err != nil {
+		return pgtype.UUID{}
+	}
+	return id
 }
 
 func lineupPlayers(playerID, partnerID pgtype.UUID, names map[string]lineupPlayerJSON, teamOf map[string]string, teamID pgtype.UUID) []lineupPlayerJSON {

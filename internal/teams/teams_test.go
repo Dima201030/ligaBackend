@@ -382,4 +382,28 @@ func TestParseConfigGameTarget(t *testing.T) {
 	}
 }
 
+func TestCoalesceSidePlayersPrefersRubberThenMatchSides(t *testing.T) {
+	rubber := SidePlayers{PlayerID: "r1", PartnerID: "r2"}
+	side := SidePlayers{PlayerID: "m1", PartnerID: "m2"}
+	got := CoalesceSidePlayers(rubber, side)
+	if got.PlayerID != "r1" || got.PartnerID != "r2" {
+		t.Fatalf("prefer rubber: %+v", got)
+	}
+
+	got = CoalesceSidePlayers(SidePlayers{}, side)
+	if got.PlayerID != "m1" || got.PartnerID != "m2" {
+		t.Fatalf("fallback match_sides: %+v", got)
+	}
+
+	got = CoalesceSidePlayers(SidePlayers{PlayerID: "  ", PartnerID: "x"}, side)
+	if got.PlayerID != "m1" || got.PartnerID != "m2" {
+		t.Fatalf("blank rubber player falls back: %+v", got)
+	}
+
+	got = CoalesceSidePlayers(SidePlayers{}, SidePlayers{})
+	if got.PlayerID != "" || got.PartnerID != "" {
+		t.Fatalf("both empty: %+v", got)
+	}
+}
+
 func intPtr(v int) *int { return &v }
