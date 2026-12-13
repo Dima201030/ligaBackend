@@ -406,6 +406,35 @@ func (s *Server) writeOrganizerMatchAccessError(w http.ResponseWriter, err error
 	return true
 }
 
+// ensureTeamRubberSidesSynced copies players from team_tie_rubbers onto
+// match_sides when pairings exist but sides were left empty (score otherwise
+// fails with sides_incomplete).
+func (s *Server) ensureTeamRubberSidesSynced(ctx context.Context, matchID pgtype.UUID) error {
+	rubber, err := s.store.Queries.GetTeamRubberByMatchID(ctx, matchID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if !rubber.HomePlayerID.Valid && !rubber.AwayPlayerID.Valid {
+		return nil
+	}
+	sides, err := s.store.Queries.ListMatchSidesByMatchIDs(ctx, []pgtype.UUID{matchID})
+	if err != nil {
+		return err
+	}
+	hasPlayer := map[int16]bool{}
+	for _, side := range sides {
+		hasPlayer[side.Side] = side.PlayerID.Valid
+	}
+	needSync := (rubber.HomePlayerID.Valid && !hasPlayer[1]) || (rubber.AwayPlayerID.Valid && !hasPlayer[2])
+	if !needSync {
+		return nil
+	}
+	return s.syncTeamTieMatchSides(ctx, s.store.Queries, rubber.TeamTieID)
+}
+
 func (s *Server) handleSubmitScore(w http.ResponseWriter, r *http.Request) {
 	actor := auth.UserFromContext(r.Context())
 	if actor == nil {
@@ -418,6 +447,10 @@ func (s *Server) handleSubmitScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
+		return
+	}
+	if err := s.ensureTeamRubberSidesSynced(r.Context(), id); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось подготовить стороны мини-матча")
 		return
 	}
 	var body scoreRequest
@@ -475,6 +508,10 @@ func (s *Server) handleWalkover(w http.ResponseWriter, r *http.Request) {
 	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
 		return
 	}
+	if err := s.ensureTeamRubberSidesSynced(r.Context(), id); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось подготовить стороны мини-матча")
+		return
+	}
 	var body walkoverRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
@@ -523,6 +560,10 @@ func (s *Server) handleRetireMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
+		return
+	}
+	if err := s.ensureTeamRubberSidesSynced(r.Context(), id); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось подготовить стороны мини-матча")
 		return
 	}
 	var body retireRequest
@@ -595,6 +636,10 @@ func (s *Server) handleDisqualifyMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.writeOrganizerMatchAccessError(w, s.requireOrganizerMatch(r, id)) {
+		return
+	}
+	if err := s.ensureTeamRubberSidesSynced(r.Context(), id); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось подготовить стороны мини-матча")
 		return
 	}
 	var body disqualifyRequest
