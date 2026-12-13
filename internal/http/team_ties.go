@@ -1961,14 +1961,11 @@ func (s *Server) loadTeamTieForOrganizer(r *http.Request) (sqlc.TeamTie, sqlc.To
 	if err != nil {
 		return sqlc.TeamTie{}, sqlc.Tournament{}, err
 	}
-	clubID := s.currentClubID(r)
-	if !clubID.Valid {
-		return sqlc.TeamTie{}, sqlc.Tournament{}, pgx.ErrNoRows
-	}
-	tie, err := s.store.Queries.GetTeamTieByClubAndID(r.Context(), sqlc.GetTeamTieByClubAndIDParams{
-		ClubID: clubID,
-		ID:     tieID,
-	})
+	// Resolve by id first, then authorize via the tournament's club.
+	// Header X-Club-Slug is the default tenant only — no global switcher —
+	// so filtering the tie by currentClubID 404s cross-club cards
+	// («Встреча не найдена»), same class of bug as gallery/visibility.
+	tie, err := s.store.Queries.GetTeamTieByID(r.Context(), tieID)
 	if err != nil {
 		return sqlc.TeamTie{}, sqlc.Tournament{}, err
 	}
