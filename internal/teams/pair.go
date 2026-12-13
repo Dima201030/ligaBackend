@@ -40,10 +40,9 @@ func SuggestPairingsForRubbers(cfg Config, rubbers []Rubber, home, away []RatedP
 	awaySorted := sortByRatingDesc(away)
 	homeUsed := map[string]int{}
 	awayUsed := map[string]int{}
-	limit := cfg.MaxRubbersPerPlayer
-	if limit < 1 {
-		limit = 1
-	}
+	// Suggestions may reuse a player across every mini-match when rotation is on.
+	// Manual saves do not enforce MaxRubbersPerPlayer either (organizer freedom).
+	limit := SuggestionAppearanceLimit(cfg, len(rubbers))
 	out := make([]SuggestedRubber, 0, len(rubbers))
 	for i, rubber := range rubbers {
 		item := SuggestedRubber{Position: i + 1, Kind: rubber.Kind}
@@ -88,6 +87,25 @@ func sortByRatingDesc(in []RatedPlayer) []RatedPlayer {
 		return out[i].Rating > out[j].Rating
 	})
 	return out
+}
+
+// SuggestionAppearanceLimit is how often the rating assist may reuse a player
+// within one meeting. Manual saves have no hard appearance cap.
+func SuggestionAppearanceLimit(cfg Config, rubberCount int) int {
+	if !cfg.PlayerCanPlayMultiple {
+		return 1
+	}
+	if rubberCount < 1 {
+		return 1
+	}
+	return rubberCount
+}
+
+// CheckSaveAppearanceLimits would reject a lineup if a hard per-player cap
+// applied. It always returns nil: organizers freely assign any number of
+// mini-matches per player. Kept as an explicit seam + regression hook.
+func CheckSaveAppearanceLimits(_ Config, _ map[string]int) error {
+	return nil
 }
 
 func takePlayers(sorted []RatedPlayer, used map[string]int, need, limit int) ([]string, error) {

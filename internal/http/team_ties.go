@@ -578,8 +578,7 @@ func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request)
 		writeTeamTieError(w, err)
 		return
 	}
-	cfg, err := teams.ParseConfig(tour.TeamConfig)
-	if err != nil {
+	if _, err := teams.ParseConfig(tour.TeamConfig); err != nil {
 		writeError(w, http.StatusConflict, "config_invalid", err.Error())
 		return
 	}
@@ -627,7 +626,6 @@ func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	byPosition := map[int]sqlc.ListTeamRubbersByTieRow{}
-	used := map[string]int{}
 	openPositions := map[int]bool{}
 	for _, row := range rubbers {
 		byPosition[int(row.Position)] = row
@@ -636,11 +634,6 @@ func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request)
 			status = string(row.MatchStatus.MatchStatus)
 		}
 		if rubberFinished(status) {
-			if home {
-				countRubberPlayers(used, row.HomePlayerID, row.HomePartnerID)
-			} else {
-				countRubberPlayers(used, row.AwayPlayerID, row.AwayPartnerID)
-			}
 			continue
 		}
 		openPositions[int(row.Position)] = true
@@ -680,7 +673,6 @@ func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusBadRequest, "validation", "Некорректный игрок")
 			return
 		}
-		used[playerID]++
 		var partner pgtype.UUID
 		if row.Kind == "doubles" {
 			partnerID := strings.TrimSpace(item.PartnerID)
@@ -698,7 +690,6 @@ func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request)
 				return
 			}
 			partner = parsedPartner
-			used[partnerID]++
 		} else if strings.TrimSpace(item.PartnerID) != "" {
 			writeError(w, http.StatusBadRequest, "validation", "В одиночке не может быть партнёра")
 			return
@@ -710,16 +701,8 @@ func (s *Server) handleSaveTeamTieLineup(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "validation", "Заполните все открытые мини-матчи")
 		return
 	}
-	limit := cfg.MaxRubbersPerPlayer
-	if limit < 1 {
-		limit = 1
-	}
-	for playerID, n := range used {
-		if n > limit {
-			writeError(w, http.StatusBadRequest, "validation", "Игрок "+playerID+" заявлен в слишком многих мини-матчах")
-			return
-		}
-	}
+	// No per-player appearance cap on save: organizers may place a player in any
+	// number of mini-matches. MaxRubbersPerPlayer stays a soft roster hint only.
 
 	tx, err := s.store.Pool.Begin(r.Context())
 	if err != nil {
@@ -780,8 +763,7 @@ func (s *Server) handleSaveTeamTiePairings(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusConflict, "teams_pending", "Обе команды встречи ещё не определены")
 		return
 	}
-	cfg, err := teams.ParseConfig(tour.TeamConfig)
-	if err != nil {
+	if _, err := teams.ParseConfig(tour.TeamConfig); err != nil {
 		writeError(w, http.StatusConflict, "config_invalid", err.Error())
 		return
 	}
@@ -817,8 +799,6 @@ func (s *Server) handleSaveTeamTiePairings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	byPosition := map[int]sqlc.ListTeamRubbersByTieRow{}
-	homeUsed := map[string]int{}
-	awayUsed := map[string]int{}
 	openPositions := map[int]bool{}
 	for _, row := range rubbers {
 		byPosition[int(row.Position)] = row
@@ -827,9 +807,7 @@ func (s *Server) handleSaveTeamTiePairings(w http.ResponseWriter, r *http.Reques
 			status = string(row.MatchStatus.MatchStatus)
 		}
 		if rubberFinished(status) {
-			// Keep recorded results fixed; still count toward rotation limit.
-			countRubberPlayers(homeUsed, row.HomePlayerID, row.HomePartnerID)
-			countRubberPlayers(awayUsed, row.AwayPlayerID, row.AwayPartnerID)
+			// Keep recorded results fixed; open slots stay editable.
 			continue
 		}
 		openPositions[int(row.Position)] = true
@@ -872,14 +850,6 @@ func (s *Server) handleSaveTeamTiePairings(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusBadRequest, "validation", "В мини-матче могут встретиться только игроки разных команд")
 			return
 		}
-		homeUsed[uuidString(homePlayer)]++
-		awayUsed[uuidString(awayPlayer)]++
-		if homePartner.Valid {
-			homeUsed[uuidString(homePartner)]++
-		}
-		if awayPartner.Valid {
-			awayUsed[uuidString(awayPartner)]++
-		}
 		list = append(list, assignment{
 			rubberID:    row.ID,
 			homePlayer:  homePlayer,
@@ -893,22 +863,8 @@ func (s *Server) handleSaveTeamTiePairings(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "validation", "Заполните все открытые мини-матчи")
 		return
 	}
-	limit := cfg.MaxRubbersPerPlayer
-	if limit < 1 {
-		limit = 1
-	}
-	for playerID, n := range homeUsed {
-		if n > limit {
-			writeError(w, http.StatusBadRequest, "validation", "Игрок хозяев заявлен в слишком многих мини-матчах: "+playerID)
-			return
-		}
-	}
-	for playerID, n := range awayUsed {
-		if n > limit {
-			writeError(w, http.StatusBadRequest, "validation", "Игрок гостей заявлен в слишком многих мини-матчах: "+playerID)
-			return
-		}
-	}
+	// No per-player appearance cap on save: organizers may place a player in any
+	// number of mini-matches. MaxRubbersPerPlayer stays a soft roster hint only.
 
 	tx, err := s.store.Pool.Begin(r.Context())
 	if err != nil {
@@ -1277,15 +1233,6 @@ func (s *Server) handleAddTeamTieRubber(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusCreated, out)
-}
-
-func countRubberPlayers(used map[string]int, player, partner pgtype.UUID) {
-	if player.Valid {
-		used[uuidString(player)]++
-	}
-	if partner.Valid {
-		used[uuidString(partner)]++
-	}
 }
 
 func parseSidePlayers(playerID, partnerID, kind string, roster map[string]bool, sideLabel string) (pgtype.UUID, pgtype.UUID, error) {

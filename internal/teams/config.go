@@ -27,6 +27,10 @@ type Rubber struct {
 // RosterMin and RosterMax are independent per-team bounds: opposing teams may
 // have different headcounts as long as each stays in [RosterMin, RosterMax]
 // and can fill the rubber template under MaxRubbersPerPlayer.
+//
+// MaxRubbersPerPlayer is a soft regulation hint for MinPlayersToField and
+// rating suggestions. Lineup/pairings saves do not enforce it: organizers may
+// place a player in any number of mini-matches.
 type Config struct {
 	RosterMin             int      `json:"roster_min"`
 	RosterMax             int      `json:"roster_max"`
