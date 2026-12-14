@@ -94,6 +94,21 @@ func (q *Queries) ClearMatchSidePlayers(ctx context.Context, arg ClearMatchSideP
 	return i, err
 }
 
+const countFinishedMatchSidesForRegistration = `-- name: CountFinishedMatchSidesForRegistration :one
+SELECT COUNT(*)::int AS count
+FROM match_sides ms
+JOIN matches m ON m.id = ms.match_id
+WHERE ms.registration_id = $1
+  AND m.status IN ('completed', 'walkover', 'disqualified')
+`
+
+func (q *Queries) CountFinishedMatchSidesForRegistration(ctx context.Context, registrationID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countFinishedMatchSidesForRegistration, registrationID)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenPlayableMatches = `-- name: CountOpenPlayableMatches :one
 SELECT COUNT(*)::int AS count
 FROM matches m
@@ -593,6 +608,44 @@ func (q *Queries) ListMatchesByTournament(ctx context.Context, tournamentID pgty
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenMatchSidesForRegistration = `-- name: ListOpenMatchSidesForRegistration :many
+SELECT ms.id, ms.match_id, ms.side, ms.player_id, ms.partner_id, ms.registration_id, ms.seed, ms.label, ms.is_bye
+FROM match_sides ms
+JOIN matches m ON m.id = ms.match_id
+WHERE ms.registration_id = $1
+  AND m.status IN ('scheduled', 'live', 'bye')
+`
+
+func (q *Queries) ListOpenMatchSidesForRegistration(ctx context.Context, registrationID pgtype.UUID) ([]MatchSide, error) {
+	rows, err := q.db.Query(ctx, listOpenMatchSidesForRegistration, registrationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MatchSide{}
+	for rows.Next() {
+		var i MatchSide
+		if err := rows.Scan(
+			&i.ID,
+			&i.MatchID,
+			&i.Side,
+			&i.PlayerID,
+			&i.PartnerID,
+			&i.RegistrationID,
+			&i.Seed,
+			&i.Label,
+			&i.IsBye,
 		); err != nil {
 			return nil, err
 		}

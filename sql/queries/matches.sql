@@ -170,6 +170,20 @@ SET player_id = NULL,
 WHERE match_id = $1 AND side = $2
 RETURNING *;
 
+-- name: CountFinishedMatchSidesForRegistration :one
+SELECT COUNT(*)::int AS count
+FROM match_sides ms
+JOIN matches m ON m.id = ms.match_id
+WHERE ms.registration_id = $1
+  AND m.status IN ('completed', 'walkover', 'disqualified');
+
+-- name: ListOpenMatchSidesForRegistration :many
+SELECT ms.id, ms.match_id, ms.side, ms.player_id, ms.partner_id, ms.registration_id, ms.seed, ms.label, ms.is_bye
+FROM match_sides ms
+JOIN matches m ON m.id = ms.match_id
+WHERE ms.registration_id = $1
+  AND m.status IN ('scheduled', 'live', 'bye');
+
 -- name: SubmitMatchResult :one
 -- First finish: scheduled/live. Correction: completed/walkover/disqualified with matching version
 -- (service layer refuses if the next-round match already has a result).

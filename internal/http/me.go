@@ -28,19 +28,20 @@ type meProfileJSON struct {
 }
 
 type meRegistrationJSON struct {
-	ID                 string  `json:"id"`
-	TournamentID       string  `json:"tournament_id"`
-	TournamentSlug     string  `json:"tournament_slug"`
-	TournamentTitle    string  `json:"tournament_title"`
-	TournamentStartsAt string  `json:"tournament_starts_at"`
-	TournamentEntryFee int32   `json:"tournament_entry_fee"`
-	TournamentStatus   string  `json:"tournament_status"`
-	Status             string  `json:"status"`
-	LookingForPartner  bool    `json:"looking_for_partner"`
-	PartnerID          *string `json:"partner_id,omitempty"`
-	PartnerName        *string `json:"partner_name,omitempty"`
-	Seed               *int32  `json:"seed,omitempty"`
-	RegisteredAt       string  `json:"registered_at"`
+	ID                 string           `json:"id"`
+	TournamentID       string           `json:"tournament_id"`
+	TournamentSlug     string           `json:"tournament_slug"`
+	TournamentTitle    string           `json:"tournament_title"`
+	TournamentStartsAt string           `json:"tournament_starts_at"`
+	TournamentEntryFee int32            `json:"tournament_entry_fee"`
+	TournamentStatus   string           `json:"tournament_status"`
+	Status             string           `json:"status"`
+	LookingForPartner  bool             `json:"looking_for_partner"`
+	PartnerID          *string          `json:"partner_id,omitempty"`
+	PartnerName        *string          `json:"partner_name,omitempty"`
+	Partner            *playerBriefJSON `json:"partner,omitempty"`
+	Seed               *int32           `json:"seed,omitempty"`
+	RegisteredAt       string           `json:"registered_at"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +104,15 @@ func (s *Server) handleMyRegistrations(w http.ResponseWriter, r *http.Request) {
 		}
 		if name := strings.TrimSpace(row.PartnerFirstName + " " + row.PartnerLastName); name != "" {
 			item.PartnerName = &name
+		}
+		if item.PartnerID != nil && strings.TrimSpace(row.PartnerFirstName) != "" && strings.TrimSpace(row.PartnerLastName) != "" {
+			item.Partner = &playerBriefJSON{
+				ID:        *item.PartnerID,
+				Slug:      strings.TrimSpace(row.PartnerSlug),
+				FirstName: strings.TrimSpace(row.PartnerFirstName),
+				LastName:  strings.TrimSpace(row.PartnerLastName),
+				Level:     strings.TrimSpace(row.PartnerLevel),
+			}
 		}
 		if row.Seed.Valid {
 			v := row.Seed.Int32
