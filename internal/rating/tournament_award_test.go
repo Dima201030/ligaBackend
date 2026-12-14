@@ -86,6 +86,7 @@ func TestApplyTournamentPointsIdempotentAndIncludesPartner(t *testing.T) {
 		CoverUrl:             pgtype.Text{},
 		Season:               int32(now.Year()),
 		CreatedBy:            p1,
+		TeamConfig:           []byte("{}"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +174,7 @@ func TestApplyTournamentPointsWalkoverOnlyHalves(t *testing.T) {
 		RegistrationOpensAt:  pgtype.Timestamptz{Time: now.Add(-48 * time.Hour), Valid: true},
 		RegistrationClosesAt: pgtype.Timestamptz{Time: now.Add(-2 * time.Hour), Valid: true},
 		VenueName: "C", VenueAddress: "A", VenueCourts: 1, VenueSurface: sqlc.SurfaceTypeHard,
-		EntryFee: 0, MaxParticipants: 2, CoverUrl: pgtype.Text{}, Season: int32(now.Year()), CreatedBy: p1,
+		EntryFee: 0, MaxParticipants: 2, CoverUrl: pgtype.Text{}, Season: int32(now.Year()), CreatedBy: p1, TeamConfig: []byte("{}"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -277,7 +278,7 @@ func TestApplyTournamentPointsConsolation(t *testing.T) {
 		RegistrationOpensAt:  pgtype.Timestamptz{Time: now.Add(-48 * time.Hour), Valid: true},
 		RegistrationClosesAt: pgtype.Timestamptz{Time: now.Add(-2 * time.Hour), Valid: true},
 		VenueName: "C", VenueAddress: "A", VenueCourts: 1, VenueSurface: sqlc.SurfaceTypeHard,
-		EntryFee: 0, MaxParticipants: 4, CoverUrl: pgtype.Text{}, Season: int32(now.Year()), CreatedBy: p1,
+		EntryFee: 0, MaxParticipants: 4, CoverUrl: pgtype.Text{}, Season: int32(now.Year()), CreatedBy: p1, TeamConfig: []byte("{}"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -364,7 +365,7 @@ func TestApplyTournamentPointsDEPlaces(t *testing.T) {
 		RegistrationOpensAt:  pgtype.Timestamptz{Time: now.Add(-48 * time.Hour), Valid: true},
 		RegistrationClosesAt: pgtype.Timestamptz{Time: now.Add(-2 * time.Hour), Valid: true},
 		VenueName: "C", VenueAddress: "A", VenueCourts: 1, VenueSurface: sqlc.SurfaceTypeHard,
-		EntryFee: 0, MaxParticipants: 4, CoverUrl: pgtype.Text{}, Season: int32(now.Year()), CreatedBy: champ,
+		EntryFee: 0, MaxParticipants: 4, CoverUrl: pgtype.Text{}, Season: int32(now.Year()), CreatedBy: champ, TeamConfig: []byte("{}"),
 	})
 	if err != nil {
 		t.Fatal(err)

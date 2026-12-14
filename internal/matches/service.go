@@ -617,6 +617,13 @@ func finishMatch(ctx context.Context, store *db.Store, in finishParams) (FinishO
 		return FinishOutcome{}, ErrSideIncomplete
 	}
 
+	// Score correction: roll back prior match Elo so ApplyMatchElo can rewrite.
+	if correcting {
+		if err := rating.RevertMatchElo(ctx, q, match.ID); err != nil {
+			return FinishOutcome{}, err
+		}
+	}
+
 	var scoreSets []byte = in.ScoreSets
 	if scoreSets == nil {
 		scoreSets = []byte("null")
@@ -657,11 +664,10 @@ func finishMatch(ctx context.Context, store *db.Store, in finishParams) (FinishO
 		}
 	}
 
-	// Elo is idempotent per (match, player); corrections keep existing rating events.
-	if !correcting {
-		if err := applyMatchRating(ctx, q, match, side1, side2, in); err != nil {
-			return FinishOutcome{}, err
-		}
+	// First finish and score correction both apply Elo. ApplyMatchElo stays
+	// idempotent for a repeated identical apply without a prior revert.
+	if err := applyMatchRating(ctx, q, match, side1, side2, in); err != nil {
+		return FinishOutcome{}, err
 	}
 
 	out := FinishOutcome{Match: updated}
