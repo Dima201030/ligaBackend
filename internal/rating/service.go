@@ -283,13 +283,18 @@ func ApplyTournamentPointsTx(ctx context.Context, q *sqlc.Queries, in Tournament
 		return 0, err
 	}
 	if in.Type == string(sqlc.TournamentTypeTeams) {
-		teamPlayers, err := q.ListTeamPlayerIDsByTournament(ctx, in.TournamentID)
+		// Season points only for players who actually played a recorded match.
+		// Roster-only members (no completed rubber) are skipped on incomplete closeouts.
+		teamPlayers, err := q.ListTeamPlayerIDsWithPlayedMatches(ctx, in.TournamentID)
 		if err != nil {
 			return 0, err
 		}
 		if len(teamPlayers) > 0 {
 			players = teamPlayers
 			participants = int32(len(teamPlayers))
+		} else {
+			players = nil
+			participants = 0
 		}
 	}
 
