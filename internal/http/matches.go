@@ -37,6 +37,11 @@ type swapBracketRequest struct {
 	B bracketSlotRefRequest `json:"b"`
 }
 
+type reassignGroupsRequest struct {
+	Groups             [][]string `json:"groups"`
+	QualifiersPerGroup int        `json:"qualifiers_per_group"`
+}
+
 type scoreRequest struct {
 	Sets    json.RawMessage `json:"sets"`
 	Version int32           `json:"version"`
@@ -279,6 +284,76 @@ func (s *Server) handleSwapBracketSlots(w http.ResponseWriter, r *http.Request) 
 	}
 
 	s.writeBracketPayload(w, r, tour, true)
+}
+
+func (s *Server) handleReassignBracketGroups(w http.ResponseWriter, r *http.Request) {
+	actor := auth.UserFromContext(r.Context())
+	if actor == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
+		return
+	}
+	id, err := parseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
+		return
+	}
+	if _, err := s.loadClubTournament(r, id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
+		return
+	}
+	var body reassignGroupsRequest
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
+		return
+	}
+
+	tour, draw, err := matches.ReassignGroups(r.Context(), s.store, matches.ReassignGroupsInput{
+		TournamentID:       id,
+		Groups:             body.Groups,
+		QualifiersPerGroup: body.QualifiersPerGroup,
+		ActorID:            actor.ID,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, matches.ErrTournamentNotFound):
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+		case errors.Is(err, matches.ErrNotGroupsPlayoff):
+			writeError(w, http.StatusBadRequest, "not_groups_playoff", "Правка групп доступна только для формата «группы + плей-офф»")
+		case errors.Is(err, matches.ErrBracketMissing):
+			writeError(w, http.StatusConflict, "bracket_missing", "Сначала сгенерируйте сетку")
+		case errors.Is(err, matches.ErrBracketLocked):
+			writeError(w, http.StatusConflict, "bracket_locked", "Нельзя менять группы: уже есть сыгранные матчи. Пересоздайте сетку только до первых результатов.")
+		case errors.Is(err, matches.ErrInvalidGroups):
+			writeError(w, http.StatusBadRequest, "invalid_groups", "Укажите те же подтверждённые участники, минимум 2 группы по 2 игрока, без дублей")
+		case errors.Is(err, matches.ErrNotEnoughPlayers):
+			writeError(w, http.StatusBadRequest, "not_enough_players", "Недостаточно участников для сетки")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось пересобрать группы")
+		}
+		return
+	}
+
+	list, _ := s.loadTournamentMatches(r, tour.ID, true)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"bracket": bracketMetaJSON{
+			Status:     string(tour.BracketStatus),
+			Version:    tour.BracketVersion,
+			ThirdPlace: tour.BracketThirdPlace,
+			Format:     string(tour.Format),
+			MatchCount: draw.MatchCount,
+		},
+		"draw": map[string]any{
+			"entries_count": draw.EntriesCount,
+			"bracket_size":  draw.BracketSize,
+			"byes":          draw.Byes,
+			"match_count":   draw.MatchCount,
+		},
+		"matches": list,
+	})
 }
 
 func (s *Server) handlePublishBracket(w http.ResponseWriter, r *http.Request) {

@@ -433,27 +433,69 @@ func BuildGroups(entries []Entry, groupSize int) []GroupStage {
 	return groups
 }
 
-// BuildGroupsPlayoff builds groups then a single-elim playoff of placeholders.
-func BuildGroupsPlayoff(entries []Entry, opts Options) Draw {
-	groupSize := opts.GroupSize
-	if groupSize == 0 {
+// NormalizeQualifiers returns how many places advance from each group.
+// Group of 3 → default all three (not top-2). Otherwise default 2.
+// Always capped at groupSize (min 2).
+func NormalizeQualifiers(groupSize, qualifiers int) int {
+	if groupSize < 2 {
 		groupSize = 4
 	}
-	qualifiers := opts.QualifiersPerGroup
 	if qualifiers < 1 {
-		qualifiers = 2
+		if groupSize == 3 {
+			return 3
+		}
+		return 2
 	}
-	groups := BuildGroups(entries, groupSize)
+	if qualifiers > groupSize {
+		return groupSize
+	}
+	return qualifiers
+}
 
+// BuildAssignedGroups builds round-robin groups from explicit memberships.
+// groups[i] is the roster of group letter A+i; empty slots are skipped.
+func BuildAssignedGroups(groups [][]Entry) []GroupStage {
+	out := make([]GroupStage, 0, len(groups))
+	for i, roster := range groups {
+		if len(roster) == 0 {
+			continue
+		}
+		letter := "?"
+		if i < len(groupLetters) {
+			letter = string(groupLetters[i])
+		}
+		stage := GroupStage{
+			Name:    fmt.Sprintf("Группа %s", letter),
+			Entries: append([]Entry(nil), roster...),
+		}
+		rr := BuildRoundRobin(stage.Entries, fmt.Sprintf("G%s", letter))
+		var flat []Match
+		for _, round := range rr {
+			for _, m := range round.Matches {
+				m.ID = fmt.Sprintf("%s-%s", letter, m.ID)
+				m.Stage = "group"
+				flat = append(flat, m)
+			}
+		}
+		stage.Matches = flat
+		out = append(out, stage)
+	}
+	return out
+}
+
+func playoffFromGroups(groups []GroupStage, qualifiers int, thirdPlace bool, entriesCount int) Draw {
 	var qualified []Entry
 	for _, group := range groups {
 		letter := group.Name
 		if len(letter) > 0 {
-			// "Группа A" → "A"
 			runes := []rune(letter)
 			letter = string(runes[len(runes)-1])
 		}
-		for place := 1; place <= qualifiers; place++ {
+		q := qualifiers
+		if q > len(group.Entries) {
+			q = len(group.Entries)
+		}
+		for place := 1; place <= q; place++ {
 			qualified = append(qualified, Entry{
 				Name:          fmt.Sprintf("%s%d", letter, place),
 				IsPlaceholder: true,
@@ -465,7 +507,7 @@ func BuildGroupsPlayoff(entries []Entry, opts Options) Draw {
 		qualified[i].Seed = &seed
 	}
 
-	playoff := BuildSingleElimination(qualified, Options{ThirdPlace: opts.ThirdPlace})
+	playoff := BuildSingleElimination(qualified, Options{ThirdPlace: thirdPlace})
 	for i := range playoff.Rounds {
 		for j := range playoff.Rounds[i].Matches {
 			playoff.Rounds[i].Matches[j].Stage = "playoff"
@@ -482,7 +524,7 @@ func BuildGroupsPlayoff(entries []Entry, opts Options) Draw {
 
 	return Draw{
 		Format:        FormatGroupsPlayoff,
-		EntriesCount:  len(entries),
+		EntriesCount:  entriesCount,
 		BracketSize:   playoff.BracketSize,
 		Byes:          playoff.Byes,
 		Groups:        groups,
@@ -491,6 +533,36 @@ func BuildGroupsPlayoff(entries []Entry, opts Options) Draw {
 		Rounds:        nil,
 		MatchCount:    groupMatchCount + playoff.MatchCount,
 	}
+}
+
+// BuildGroupsPlayoff builds groups then a single-elim playoff of placeholders.
+func BuildGroupsPlayoff(entries []Entry, opts Options) Draw {
+	groupSize := opts.GroupSize
+	if groupSize == 0 {
+		groupSize = 4
+	}
+	qualifiers := NormalizeQualifiers(groupSize, opts.QualifiersPerGroup)
+	groups := BuildGroups(entries, groupSize)
+	return playoffFromGroups(groups, qualifiers, opts.ThirdPlace, len(entries))
+}
+
+// BuildGroupsPlayoffFromAssigned builds groups+playoff from explicit rosters.
+// Qualifiers default/cap uses the largest group size in the assignment.
+func BuildGroupsPlayoffFromAssigned(rosters [][]Entry, opts Options) Draw {
+	groups := BuildAssignedGroups(rosters)
+	maxSize := 0
+	entriesCount := 0
+	for _, g := range groups {
+		if len(g.Entries) > maxSize {
+			maxSize = len(g.Entries)
+		}
+		entriesCount += len(g.Entries)
+	}
+	if maxSize < 2 {
+		maxSize = opts.GroupSize
+	}
+	qualifiers := NormalizeQualifiers(maxSize, opts.QualifiersPerGroup)
+	return playoffFromGroups(groups, qualifiers, opts.ThirdPlace, entriesCount)
 }
 
 // BuildDoubleElimination builds upper + lower bracket + grand final.

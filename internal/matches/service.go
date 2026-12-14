@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand"
 	"sort"
+	"strings"
 
 	"github.com/Dima201030/ligaBackend/internal/bracket"
 	"github.com/Dima201030/ligaBackend/internal/db"
@@ -31,6 +32,9 @@ import (
 //     (group matches have no next_match_id).
 //   - SwapSlots exchanges two seedable sides without regenerating the tree.
 //     Allowed only while no match has a recorded result (same lock as Generate).
+//   - ReassignGroups rebuilds group RR + playoff from explicit rosters. Same
+//     result lock as Generate: scored matches → ErrBracketLocked (no silent rebuild).
+//   - Groups of 3 default to qualifying all three into the playoff (not top-2).
 var (
 	ErrTournamentNotFound = errors.New("tournament not found")
 	ErrNotEnoughPlayers   = errors.New("not enough players")
@@ -44,6 +48,8 @@ var (
 	ErrInvalidSlot        = errors.New("invalid slot")
 	ErrSlotNotSwappable   = errors.New("slot not swappable")
 	ErrTeamTournament     = errors.New("team tournament uses team ties")
+	ErrNotGroupsPlayoff   = errors.New("not groups playoff")
+	ErrInvalidGroups      = errors.New("invalid groups")
 )
 
 type GenerateInput struct {
@@ -121,6 +127,15 @@ type SwapInput struct {
 	ActorID      pgtype.UUID
 }
 
+// ReassignGroupsInput rebuilds groups+playoff from explicit rosters.
+// Refused when any match already has a recorded result (same lock as Generate).
+type ReassignGroupsInput struct {
+	TournamentID       pgtype.UUID
+	Groups             [][]string // player IDs per group, letter order A, B, …
+	QualifiersPerGroup int        // 0 = keep inferred from current playoff / default
+	ActorID            pgtype.UUID
+}
+
 // Generate builds a draw from confirmed registrations and persists it as draft.
 func Generate(ctx context.Context, store *db.Store, in GenerateInput) (sqlc.Tournament, bracket.Draw, error) {
 	tx, err := store.Pool.Begin(ctx)
@@ -168,84 +183,8 @@ func Generate(ctx context.Context, store *db.Store, in GenerateInput) (sqlc.Tour
 		return sqlc.Tournament{}, bracket.Draw{}, ErrNotEnoughPlayers
 	}
 
-	if err := q.DeleteMatchesByTournament(ctx, in.TournamentID); err != nil {
+	if err := replaceBracketDraw(ctx, q, in.TournamentID, draw); err != nil {
 		return sqlc.Tournament{}, bracket.Draw{}, err
-	}
-
-	flat := bracket.FlattenMatches(draw)
-	created := make(map[string]sqlc.Match, len(flat))
-
-	for _, m := range flat {
-		status := sqlc.MatchStatusScheduled
-		var winner pgtype.Int2
-		isBye := m.AutomaticWinner != 0
-		if isBye {
-			status = sqlc.MatchStatusBye
-			winner = pgtype.Int2{Int16: int16(m.AutomaticWinner), Valid: true}
-		}
-		var nextSlot, loserSlot pgtype.Int2
-		if m.NextSlot != 0 {
-			nextSlot = pgtype.Int2{Int16: int16(m.NextSlot), Valid: true}
-		}
-		if m.LoserNextSlot != 0 {
-			loserSlot = pgtype.Int2{Int16: int16(m.LoserNextSlot), Valid: true}
-		}
-		row, err := q.CreateMatch(ctx, sqlc.CreateMatchParams{
-			TournamentID:  in.TournamentID,
-			BracketKey:    m.ID,
-			Stage:         m.Stage,
-			RoundIndex:    int32(m.RoundIndex),
-			Position:      int32(m.Position),
-			RoundLabel:    roundLabelFor(draw, m),
-			Status:        status,
-			WinnerSide:    winner,
-			IsBye:         isBye,
-			NextSlot:      nextSlot,
-			LoserNextSlot: loserSlot,
-		})
-		if err != nil {
-			return sqlc.Tournament{}, bracket.Draw{}, err
-		}
-		created[m.ID] = row
-
-		if err := insertSide(ctx, q, row.ID, 1, m.Slot1); err != nil {
-			return sqlc.Tournament{}, bracket.Draw{}, err
-		}
-		if err := insertSide(ctx, q, row.ID, 2, m.Slot2); err != nil {
-			return sqlc.Tournament{}, bracket.Draw{}, err
-		}
-	}
-
-	// Resolve next/loser links by bracket_key → uuid.
-	for _, m := range flat {
-		row := created[m.ID]
-		var nextID, loserID pgtype.UUID
-		var nextSlot, loserSlot pgtype.Int2
-		if m.NextMatchID != "" {
-			if next, ok := created[m.NextMatchID]; ok {
-				nextID = next.ID
-			}
-		}
-		if m.NextSlot != 0 {
-			nextSlot = pgtype.Int2{Int16: int16(m.NextSlot), Valid: true}
-		}
-		if m.LoserNextMatchID != "" {
-			if next, ok := created[m.LoserNextMatchID]; ok {
-				loserID = next.ID
-			}
-		}
-		if m.LoserNextSlot != 0 {
-			loserSlot = pgtype.Int2{Int16: int16(m.LoserNextSlot), Valid: true}
-		}
-		if _, err := q.UpdateMatchLinks(ctx, sqlc.UpdateMatchLinksParams{
-			ID:              row.ID,
-			NextMatchID:     nextID,
-			NextSlot:        nextSlot,
-			LoserNextMatchID: loserID,
-			LoserNextSlot:   loserSlot,
-		}); err != nil {
-			return sqlc.Tournament{}, bracket.Draw{}, err
-		}
 	}
 
 	tour, err = q.SetTournamentBracketDraft(ctx, sqlc.SetTournamentBracketDraftParams{
@@ -277,6 +216,265 @@ func Generate(ctx context.Context, store *db.Store, in GenerateInput) (sqlc.Tour
 	return tour, draw, nil
 }
 
+// ReassignGroups rebuilds groups+playoff from explicit player rosters.
+// Policy: refuse when any match already has a completed/walkover result
+// (ErrBracketLocked) — no silent rebuild of scored matches. Draft is reset
+// so the organizer re-publishes after the change.
+func ReassignGroups(ctx context.Context, store *db.Store, in ReassignGroupsInput) (sqlc.Tournament, bracket.Draw, error) {
+	tx, err := store.Pool.Begin(ctx)
+	if err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := store.Queries.WithTx(tx)
+
+	tour, err := q.LockTournamentByID(ctx, in.TournamentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Tournament{}, bracket.Draw{}, ErrTournamentNotFound
+		}
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+	if tour.Format != sqlc.TournamentFormatGroupsPlayoff {
+		return sqlc.Tournament{}, bracket.Draw{}, ErrNotGroupsPlayoff
+	}
+	if tour.BracketStatus == sqlc.BracketStatusNone {
+		return sqlc.Tournament{}, bracket.Draw{}, ErrBracketMissing
+	}
+
+	results, err := q.CountResultMatches(ctx, in.TournamentID)
+	if err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+	if results > 0 {
+		return sqlc.Tournament{}, bracket.Draw{}, ErrBracketLocked
+	}
+
+	if len(in.Groups) < 2 {
+		return sqlc.Tournament{}, bracket.Draw{}, ErrInvalidGroups
+	}
+	for _, g := range in.Groups {
+		if len(g) < 2 {
+			return sqlc.Tournament{}, bracket.Draw{}, ErrInvalidGroups
+		}
+	}
+
+	regs, err := q.ListConfirmedRegistrationsForBracket(ctx, in.TournamentID)
+	if err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+	byPlayer := make(map[string]sqlc.ListConfirmedRegistrationsForBracketRow, len(regs))
+	for _, r := range regs {
+		byPlayer[uuidString(r.PlayerID)] = r
+	}
+
+	seen := map[string]struct{}{}
+	rosters := make([][]bracket.Entry, 0, len(in.Groups))
+	for _, group := range in.Groups {
+		roster := make([]bracket.Entry, 0, len(group))
+		for _, rawID := range group {
+			id := strings.TrimSpace(rawID)
+			if id == "" {
+				return sqlc.Tournament{}, bracket.Draw{}, ErrInvalidGroups
+			}
+			if _, dup := seen[id]; dup {
+				return sqlc.Tournament{}, bracket.Draw{}, ErrInvalidGroups
+			}
+			reg, ok := byPlayer[id]
+			if !ok {
+				return sqlc.Tournament{}, bracket.Draw{}, ErrInvalidGroups
+			}
+			seen[id] = struct{}{}
+			name := fmt.Sprintf("%s %s", reg.PlayerLastName, reg.PlayerFirstName)
+			var seed *int
+			if reg.Seed.Valid {
+				s := int(reg.Seed.Int32)
+				seed = &s
+			}
+			e := bracket.Entry{
+				PlayerID:       id,
+				RegistrationID: uuidString(reg.ID),
+				Name:           name,
+				Seed:           seed,
+				Rating:         int(reg.PlayerRating + 0.5),
+			}
+			if reg.PartnerID.Valid {
+				e.PartnerID = uuidString(reg.PartnerID)
+			}
+			roster = append(roster, e)
+		}
+		rosters = append(rosters, roster)
+	}
+	if len(seen) != len(regs) {
+		return sqlc.Tournament{}, bracket.Draw{}, ErrInvalidGroups
+	}
+
+	qualifiers := in.QualifiersPerGroup
+	if qualifiers < 1 {
+		qualifiers = inferQualifiersPerGroup(ctx, q, in.TournamentID)
+	}
+	draw := bracket.BuildGroupsPlayoffFromAssigned(rosters, bracket.Options{
+		QualifiersPerGroup: qualifiers,
+		ThirdPlace:         tour.BracketThirdPlace,
+	})
+	if draw.MatchCount == 0 {
+		return sqlc.Tournament{}, bracket.Draw{}, ErrNotEnoughPlayers
+	}
+
+	if err := replaceBracketDraw(ctx, q, in.TournamentID, draw); err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+
+	tour, err = q.SetTournamentBracketDraft(ctx, sqlc.SetTournamentBracketDraftParams{
+		ID:                in.TournamentID,
+		BracketThirdPlace: tour.BracketThirdPlace,
+	})
+	if err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+
+	diff, _ := json.Marshal(map[string]any{
+		"groups":               in.Groups,
+		"qualifiers_per_group": qualifiers,
+		"match_count":          draw.MatchCount,
+	})
+	_, _ = q.InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
+		ActorID:  in.ActorID,
+		Action:   "bracket.reassign_groups",
+		Entity:   "tournament",
+		EntityID: pgtype.Text{String: uuidString(in.TournamentID), Valid: true},
+		Diff:     diff,
+	})
+
+	if err := tx.Commit(ctx); err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
+	return tour, draw, nil
+}
+
+func replaceBracketDraw(ctx context.Context, q *sqlc.Queries, tournamentID pgtype.UUID, draw bracket.Draw) error {
+	if err := q.DeleteMatchesByTournament(ctx, tournamentID); err != nil {
+		return err
+	}
+
+	flat := bracket.FlattenMatches(draw)
+	created := make(map[string]sqlc.Match, len(flat))
+
+	for _, m := range flat {
+		status := sqlc.MatchStatusScheduled
+		var winner pgtype.Int2
+		isBye := m.AutomaticWinner != 0
+		if isBye {
+			status = sqlc.MatchStatusBye
+			winner = pgtype.Int2{Int16: int16(m.AutomaticWinner), Valid: true}
+		}
+		var nextSlot, loserSlot pgtype.Int2
+		if m.NextSlot != 0 {
+			nextSlot = pgtype.Int2{Int16: int16(m.NextSlot), Valid: true}
+		}
+		if m.LoserNextSlot != 0 {
+			loserSlot = pgtype.Int2{Int16: int16(m.LoserNextSlot), Valid: true}
+		}
+		row, err := q.CreateMatch(ctx, sqlc.CreateMatchParams{
+			TournamentID:  tournamentID,
+			BracketKey:    m.ID,
+			Stage:         m.Stage,
+			RoundIndex:    int32(m.RoundIndex),
+			Position:      int32(m.Position),
+			RoundLabel:    roundLabelFor(draw, m),
+			Status:        status,
+			WinnerSide:    winner,
+			IsBye:         isBye,
+			NextSlot:      nextSlot,
+			LoserNextSlot: loserSlot,
+		})
+		if err != nil {
+			return err
+		}
+		created[m.ID] = row
+
+		if err := insertSide(ctx, q, row.ID, 1, m.Slot1); err != nil {
+			return err
+		}
+		if err := insertSide(ctx, q, row.ID, 2, m.Slot2); err != nil {
+			return err
+		}
+	}
+
+	for _, m := range flat {
+		row := created[m.ID]
+		var nextID, loserID pgtype.UUID
+		var nextSlot, loserSlot pgtype.Int2
+		if m.NextMatchID != "" {
+			if next, ok := created[m.NextMatchID]; ok {
+				nextID = next.ID
+			}
+		}
+		if m.NextSlot != 0 {
+			nextSlot = pgtype.Int2{Int16: int16(m.NextSlot), Valid: true}
+		}
+		if m.LoserNextMatchID != "" {
+			if next, ok := created[m.LoserNextMatchID]; ok {
+				loserID = next.ID
+			}
+		}
+		if m.LoserNextSlot != 0 {
+			loserSlot = pgtype.Int2{Int16: int16(m.LoserNextSlot), Valid: true}
+		}
+		if _, err := q.UpdateMatchLinks(ctx, sqlc.UpdateMatchLinksParams{
+			ID:               row.ID,
+			NextMatchID:      nextID,
+			NextSlot:         nextSlot,
+			LoserNextMatchID:  loserID,
+			LoserNextSlot:    loserSlot,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inferQualifiersPerGroup reads current playoff placeholders (A1, B2, …).
+// Falls back to 0 so NormalizeQualifiers can apply defaults from group size.
+func inferQualifiersPerGroup(ctx context.Context, q *sqlc.Queries, tournamentID pgtype.UUID) int {
+	matches, err := q.ListMatchesByTournament(ctx, tournamentID)
+	if err != nil {
+		return 0
+	}
+	sides, err := q.ListMatchSidesByTournament(ctx, tournamentID)
+	if err != nil {
+		return 0
+	}
+	sidesByMatch := make(map[string][]sqlc.MatchSide, len(matches))
+	for _, s := range sides {
+		key := uuidString(s.MatchID)
+		sidesByMatch[key] = append(sidesByMatch[key], s)
+	}
+	maxPlace := 0
+	for _, m := range matches {
+		if m.Stage != "playoff" && m.Stage != "main" {
+			continue
+		}
+		if m.RoundIndex != 0 {
+			continue
+		}
+		for _, s := range sidesByMatch[uuidString(m.ID)] {
+			parts := qualifierLabelRe.FindStringSubmatch(strings.TrimSpace(s.Label.String))
+			if len(parts) != 3 {
+				continue
+			}
+			place := 0
+			for _, ch := range parts[2] {
+				place = place*10 + int(ch-'0')
+			}
+			if place > maxPlace {
+				maxPlace = place
+			}
+		}
+	}
+	return maxPlace
+}
+
 func roundLabelFor(draw bracket.Draw, m bracket.Match) string {
 	switch m.Stage {
 	case "third_place":
@@ -284,6 +482,9 @@ func roundLabelFor(draw bracket.Draw, m bracket.Match) string {
 	case "grand_final":
 		return "Большой финал"
 	case "group":
+		if letter := groupLetterFromKey(m.ID); letter != "" {
+			return "Группа " + letter
+		}
 		return "Группа"
 	case "lower":
 		return fmt.Sprintf("Нижняя сетка · %d", m.RoundIndex+1)
