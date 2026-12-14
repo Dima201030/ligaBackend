@@ -136,6 +136,7 @@ func NewWithOptions(opts Options) *Server {
 		r.Put("/tournaments/{id}/places", s.handleSetTournamentPlaces)
 		r.Post("/tournaments/{id}/registrations", s.handleOrganizerAddRegistration)
 		r.Patch("/tournaments/{id}/registrations/{regId}", s.handleUpdateOrganizerRegistrationStatus)
+		r.Put("/tournaments/{id}/registrations/{regId}/pair", s.handleUpdateOrganizerRegistrationPair)
 		r.Get("/tournaments/{id}/bracket", s.handleGetOrganizerBracket)
 		r.Post("/tournaments/{id}/bracket/generate", s.handleGenerateBracket)
 		r.Post("/tournaments/{id}/bracket/swap", s.handleSwapBracketSlots)

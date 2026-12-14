@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Dima201030/ligaBackend/internal/auth"
+	"github.com/Dima201030/ligaBackend/internal/uuidx"
 )
 
 type meProfileJSON struct {
@@ -91,15 +92,17 @@ func (s *Server) handleMyRegistrations(w http.ResponseWriter, r *http.Request) {
 			LookingForPartner:  row.LookingForPartner,
 			RegisteredAt:       formatTS(row.CreatedAt),
 		}
-		if row.PartnerID.Valid {
-			v := uuidString(row.PartnerID)
+		if uuidx.Equal(row.PlayerID, user.ID) {
+			if row.PartnerID.Valid {
+				v := uuidString(row.PartnerID)
+				item.PartnerID = &v
+			}
+		} else {
+			v := uuidString(row.PlayerID)
 			item.PartnerID = &v
 		}
-		if row.PartnerFirstName.Valid || row.PartnerLastName.Valid {
-			name := strings.TrimSpace(row.PartnerFirstName.String + " " + row.PartnerLastName.String)
-			if name != "" {
-				item.PartnerName = &name
-			}
+		if name := strings.TrimSpace(row.PartnerFirstName + " " + row.PartnerLastName); name != "" {
+			item.PartnerName = &name
 		}
 		if row.Seed.Valid {
 			v := row.Seed.Int32

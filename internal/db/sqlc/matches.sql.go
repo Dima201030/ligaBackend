@@ -365,10 +365,15 @@ SELECT
     pu.last_name AS player_last_name,
     pp.level AS player_level,
     pp.rating AS player_rating,
-    pp.slug AS player_slug
+    pp.slug AS player_slug,
+    partner_u.first_name AS partner_first_name,
+    partner_u.last_name AS partner_last_name,
+    partner_p.rating AS partner_rating
 FROM registrations r
 JOIN users pu ON pu.id = r.player_id
 JOIN profiles pp ON pp.user_id = r.player_id
+LEFT JOIN users partner_u ON partner_u.id = r.partner_id
+LEFT JOIN profiles partner_p ON partner_p.user_id = r.partner_id
 WHERE r.tournament_id = $1
   AND r.status = 'confirmed'
 ORDER BY r.seed ASC NULLS LAST, r.created_at ASC
@@ -391,6 +396,9 @@ type ListConfirmedRegistrationsForBracketRow struct {
 	PlayerLevel       string
 	PlayerRating      float64
 	PlayerSlug        string
+	PartnerFirstName  pgtype.Text
+	PartnerLastName   pgtype.Text
+	PartnerRating     pgtype.Float8
 }
 
 func (q *Queries) ListConfirmedRegistrationsForBracket(ctx context.Context, tournamentID pgtype.UUID) ([]ListConfirmedRegistrationsForBracketRow, error) {
@@ -419,6 +427,9 @@ func (q *Queries) ListConfirmedRegistrationsForBracket(ctx context.Context, tour
 			&i.PlayerLevel,
 			&i.PlayerRating,
 			&i.PlayerSlug,
+			&i.PartnerFirstName,
+			&i.PartnerLastName,
+			&i.PartnerRating,
 		); err != nil {
 			return nil, err
 		}

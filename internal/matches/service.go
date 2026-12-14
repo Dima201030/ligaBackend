@@ -50,6 +50,7 @@ var (
 	ErrTeamTournament     = errors.New("team tournament uses team ties")
 	ErrNotGroupsPlayoff   = errors.New("not groups playoff")
 	ErrInvalidGroups      = errors.New("invalid groups")
+	ErrIncompletePairs    = errors.New("incomplete pairs")
 )
 
 type GenerateInput struct {
@@ -171,6 +172,9 @@ func Generate(ctx context.Context, store *db.Store, in GenerateInput) (sqlc.Tour
 	if len(regs) < 2 {
 		return sqlc.Tournament{}, bracket.Draw{}, ErrNotEnoughPlayers
 	}
+	if err := requireCompletePairs(tour.Type, regs); err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
 
 	entries := registrationsToEntries(regs, in.Seeding, in.RandomSeed)
 	opts := bracket.Options{
@@ -263,6 +267,9 @@ func ReassignGroups(ctx context.Context, store *db.Store, in ReassignGroupsInput
 	if err != nil {
 		return sqlc.Tournament{}, bracket.Draw{}, err
 	}
+	if err := requireCompletePairs(tour.Type, regs); err != nil {
+		return sqlc.Tournament{}, bracket.Draw{}, err
+	}
 	byPlayer := make(map[string]sqlc.ListConfirmedRegistrationsForBracketRow, len(regs))
 	for _, r := range regs {
 		byPlayer[uuidString(r.PlayerID)] = r
@@ -285,7 +292,6 @@ func ReassignGroups(ctx context.Context, store *db.Store, in ReassignGroupsInput
 				return sqlc.Tournament{}, bracket.Draw{}, ErrInvalidGroups
 			}
 			seen[id] = struct{}{}
-			name := fmt.Sprintf("%s %s", reg.PlayerLastName, reg.PlayerFirstName)
 			var seed *int
 			if reg.Seed.Valid {
 				s := int(reg.Seed.Int32)
@@ -294,9 +300,9 @@ func ReassignGroups(ctx context.Context, store *db.Store, in ReassignGroupsInput
 			e := bracket.Entry{
 				PlayerID:       id,
 				RegistrationID: uuidString(reg.ID),
-				Name:           name,
+				Name:           pairEntryName(reg),
 				Seed:           seed,
-				Rating:         int(reg.PlayerRating + 0.5),
+				Rating:         pairEntryRating(reg),
 			}
 			if reg.PartnerID.Valid {
 				e.PartnerID = uuidString(reg.PartnerID)
@@ -542,10 +548,39 @@ func insertSide(ctx context.Context, q *sqlc.Queries, matchID pgtype.UUID, side 
 	return err
 }
 
+func requireCompletePairs(typ sqlc.TournamentType, regs []sqlc.ListConfirmedRegistrationsForBracketRow) error {
+	switch typ {
+	case sqlc.TournamentTypeDoubles, sqlc.TournamentTypeMixed:
+	default:
+		return nil
+	}
+	for _, r := range regs {
+		if !r.PartnerID.Valid {
+			return ErrIncompletePairs
+		}
+	}
+	return nil
+}
+
+func pairEntryName(r sqlc.ListConfirmedRegistrationsForBracketRow) string {
+	primary := fmt.Sprintf("%s %s", r.PlayerLastName, r.PlayerFirstName)
+	if r.PartnerID.Valid && r.PartnerLastName.Valid && r.PartnerFirstName.Valid {
+		partner := fmt.Sprintf("%s %s", r.PartnerLastName.String, r.PartnerFirstName.String)
+		return primary + " / " + partner
+	}
+	return primary
+}
+
+func pairEntryRating(r sqlc.ListConfirmedRegistrationsForBracketRow) int {
+	if r.PartnerID.Valid && r.PartnerRating.Valid {
+		return int((r.PlayerRating+r.PartnerRating.Float64)/2 + 0.5)
+	}
+	return int(r.PlayerRating + 0.5)
+}
+
 func registrationsToEntries(regs []sqlc.ListConfirmedRegistrationsForBracketRow, seeding string, randomSeed int64) []bracket.Entry {
 	entries := make([]bracket.Entry, 0, len(regs))
 	for _, r := range regs {
-		name := fmt.Sprintf("%s %s", r.PlayerLastName, r.PlayerFirstName)
 		var seed *int
 		if r.Seed.Valid {
 			s := int(r.Seed.Int32)
@@ -554,9 +589,9 @@ func registrationsToEntries(regs []sqlc.ListConfirmedRegistrationsForBracketRow,
 		e := bracket.Entry{
 			PlayerID:       uuidString(r.PlayerID),
 			RegistrationID: uuidString(r.ID),
-			Name:           name,
+			Name:           pairEntryName(r),
 			Seed:           seed,
-			Rating:         int(r.PlayerRating + 0.5),
+			Rating:         pairEntryRating(r),
 		}
 		if r.PartnerID.Valid {
 			e.PartnerID = uuidString(r.PartnerID)

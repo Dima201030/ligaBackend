@@ -192,7 +192,9 @@ func (s *Server) handleGenerateBracket(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, matches.ErrTeamTournament):
 			writeError(w, http.StatusBadRequest, "team_tournament", "Для командного турнира используйте сетку командных встреч, а не индивидуальную жеребьёвку")
 		case errors.Is(err, matches.ErrNotEnoughPlayers):
-			writeError(w, http.StatusBadRequest, "not_enough_players", "Нужно минимум два подтверждённых участника")
+			writeError(w, http.StatusBadRequest, "not_enough_players", "Нужно минимум две подтверждённые пары или участника")
+		case errors.Is(err, matches.ErrIncompletePairs):
+			writeError(w, http.StatusBadRequest, "incomplete_pairs", "У всех подтверждённых заявок должна быть пара — сведите партнёров перед жеребьёвкой")
 		case errors.Is(err, matches.ErrBracketLocked):
 			writeError(w, http.StatusConflict, "bracket_locked", "Сетка заблокирована: уже есть сыгранные матчи")
 		default:
@@ -329,6 +331,8 @@ func (s *Server) handleReassignBracketGroups(w http.ResponseWriter, r *http.Requ
 			writeError(w, http.StatusConflict, "bracket_locked", "Нельзя менять группы: уже есть сыгранные матчи. Пересоздайте сетку только до первых результатов.")
 		case errors.Is(err, matches.ErrInvalidGroups):
 			writeError(w, http.StatusBadRequest, "invalid_groups", "Укажите те же подтверждённые участники, минимум 2 группы по 2 игрока, без дублей")
+		case errors.Is(err, matches.ErrIncompletePairs):
+			writeError(w, http.StatusBadRequest, "incomplete_pairs", "У всех подтверждённых заявок должна быть пара — сведите партнёров перед правкой групп")
 		case errors.Is(err, matches.ErrNotEnoughPlayers):
 			writeError(w, http.StatusBadRequest, "not_enough_players", "Недостаточно участников для сетки")
 		default:

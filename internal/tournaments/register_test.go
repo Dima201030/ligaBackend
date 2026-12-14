@@ -57,7 +57,7 @@ func createApprovedPlayer(t *testing.T, store *db.Store, email string) pgtype.UU
 	return user.ID
 }
 
-func createOpenTournament(t *testing.T, store *db.Store, slug string, max int32) sqlc.Tournament {
+func createOpenTournamentTyped(t *testing.T, store *db.Store, slug string, max int32, typ sqlc.TournamentType) sqlc.Tournament {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -66,7 +66,7 @@ func createOpenTournament(t *testing.T, store *db.Store, slug string, max int32)
 		Slug:                 slug,
 		Title:                "Capacity Test " + slug,
 		Description:          "Integration capacity test tournament",
-		Type:                 sqlc.TournamentTypeSingles,
+		Type:                 typ,
 		Category:             "challenger",
 		Surface:              sqlc.SurfaceTypeHard,
 		Format:               sqlc.TournamentFormatOlympic,
@@ -99,6 +99,11 @@ func createOpenTournament(t *testing.T, store *db.Store, slug string, max int32)
 		t.Fatal(err)
 	}
 	return tour
+}
+
+func createOpenTournament(t *testing.T, store *db.Store, slug string, max int32) sqlc.Tournament {
+	t.Helper()
+	return createOpenTournamentTyped(t, store, slug, max, sqlc.TournamentTypeSingles)
 }
 
 func TestCreateRegistration_CapacityAndWaitlist(t *testing.T) {
@@ -243,6 +248,70 @@ func TestCreateRegistration_ParallelDoesNotExceedMax(t *testing.T) {
 	}
 	if occupied != max {
 		t.Fatalf("occupied=%d want %d", occupied, max)
+	}
+}
+
+func TestCreateRegistration_DoublesRequiresPartnerOrLooking(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	tour := createOpenTournamentTyped(t, store, "dbl-req-"+itoa(suffix), 8, sqlc.TournamentTypeDoubles)
+	p1 := createApprovedPlayer(t, store, "dbl-req-"+itoa(suffix)+"@example.com")
+
+	_, err := tournaments.CreateRegistration(ctx, store, tournaments.CreateRegistrationInput{
+		TournamentID: tour.ID, PlayerID: p1,
+	})
+	if !errors.Is(err, tournaments.ErrPartnerRequired) {
+		t.Fatalf("expected partner required, got %v", err)
+	}
+
+	looking, err := tournaments.CreateRegistration(ctx, store, tournaments.CreateRegistrationInput{
+		TournamentID: tour.ID, PlayerID: p1, LookingForPartner: true,
+	})
+	if err != nil || !looking.LookingForPartner {
+		t.Fatalf("looking: %+v err=%v", looking, err)
+	}
+}
+
+func TestUpdateRegistrationPair_MergeLookingSeats(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	tour := createOpenTournamentTyped(t, store, "dbl-merge-"+itoa(suffix), 8, sqlc.TournamentTypeDoubles)
+	p1 := createApprovedPlayer(t, store, "dbl-m1-"+itoa(suffix)+"@example.com")
+	p2 := createApprovedPlayer(t, store, "dbl-m2-"+itoa(suffix)+"@example.com")
+
+	r1, err := tournaments.CreateRegistration(ctx, store, tournaments.CreateRegistrationInput{
+		TournamentID: tour.ID, PlayerID: p1, LookingForPartner: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := tournaments.CreateRegistration(ctx, store, tournaments.CreateRegistrationInput{
+		TournamentID: tour.ID, PlayerID: p2, LookingForPartner: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paired, err := tournaments.UpdateRegistrationPair(ctx, store, tournaments.UpdateRegistrationPairInput{
+		TournamentID:   tour.ID,
+		RegistrationID: r1.ID,
+		PartnerID:      p2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !paired.PartnerID.Valid || paired.LookingForPartner {
+		t.Fatalf("expected formed pair, got %+v", paired)
+	}
+
+	cancelled, err := store.Queries.GetRegistrationByID(ctx, r2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cancelled.Status != sqlc.RegistrationStatusCancelled {
+		t.Fatalf("partner seat should be cancelled, got %s", cancelled.Status)
 	}
 }
 

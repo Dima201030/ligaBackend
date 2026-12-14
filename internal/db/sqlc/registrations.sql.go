@@ -319,12 +319,19 @@ SELECT
     t.starts_at AS tournament_starts_at,
     t.entry_fee AS tournament_entry_fee,
     t.status AS tournament_status,
-    partner_u.first_name AS partner_first_name,
-    partner_u.last_name AS partner_last_name
+    CASE
+        WHEN r.player_id = $1 THEN partner_u.first_name
+        ELSE pu.first_name
+    END::text AS partner_first_name,
+    CASE
+        WHEN r.player_id = $1 THEN partner_u.last_name
+        ELSE pu.last_name
+    END::text AS partner_last_name
 FROM registrations r
 JOIN tournaments t ON t.id = r.tournament_id
+JOIN users pu ON pu.id = r.player_id
 LEFT JOIN users partner_u ON partner_u.id = r.partner_id
-WHERE r.player_id = $1
+WHERE (r.player_id = $1 OR r.partner_id = $1)
   AND r.status <> 'cancelled'
 ORDER BY t.starts_at ASC, r.created_at ASC
 `
@@ -346,8 +353,8 @@ type ListRegistrationsByPlayerRow struct {
 	TournamentStartsAt pgtype.Timestamptz
 	TournamentEntryFee int32
 	TournamentStatus   TournamentStatus
-	PartnerFirstName   pgtype.Text
-	PartnerLastName    pgtype.Text
+	PartnerFirstName   string
+	PartnerLastName    string
 }
 
 func (q *Queries) ListRegistrationsByPlayer(ctx context.Context, playerID pgtype.UUID) ([]ListRegistrationsByPlayerRow, error) {
@@ -701,6 +708,40 @@ func (q *Queries) ReactivateRegistration(ctx context.Context, arg ReactivateRegi
 		arg.WaitlistPosition,
 		arg.ConfirmedAt,
 	)
+	var i Registration
+	err := row.Scan(
+		&i.ID,
+		&i.TournamentID,
+		&i.PlayerID,
+		&i.PartnerID,
+		&i.LookingForPartner,
+		&i.Status,
+		&i.Seed,
+		&i.WaitlistPosition,
+		&i.CreatedAt,
+		&i.ConfirmedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
+const setRegistrationPair = `-- name: SetRegistrationPair :one
+UPDATE registrations
+SET partner_id = $2,
+    looking_for_partner = $3
+WHERE id = $1
+  AND status IN ('pending', 'confirmed', 'waitlist')
+RETURNING id, tournament_id, player_id, partner_id, looking_for_partner, status, seed, waitlist_position, created_at, confirmed_at, cancelled_at
+`
+
+type SetRegistrationPairParams struct {
+	ID                pgtype.UUID
+	PartnerID         pgtype.UUID
+	LookingForPartner bool
+}
+
+func (q *Queries) SetRegistrationPair(ctx context.Context, arg SetRegistrationPairParams) (Registration, error) {
+	row := q.db.QueryRow(ctx, setRegistrationPair, arg.ID, arg.PartnerID, arg.LookingForPartner)
 	var i Registration
 	err := row.Scan(
 		&i.ID,
