@@ -179,6 +179,11 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить игрока")
 		return
 	}
+	s.insertAudit(r, "player.update", "user", uuidString(prof.UserID), map[string]any{
+		"level":  prof.Level,
+		"status": prof.PlayerStatus,
+		"city":   prof.City,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"player": map[string]any{
 			"id":             uuidString(prof.UserID),

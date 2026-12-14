@@ -202,6 +202,11 @@ func (s *Server) handleCreateNews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать новость")
 		return
 	}
+	s.insertAudit(r, "news.create", "news", uuidString(row.ID), map[string]any{
+		"slug":   row.Slug,
+		"title":  row.Title,
+		"status": string(row.Status),
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{"news": s.newsWithImages(r, row)})
 }
 
@@ -235,6 +240,11 @@ func (s *Server) handleUpdateNews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить новость")
 		return
 	}
+	s.insertAudit(r, "news.update", "news", uuidString(row.ID), map[string]any{
+		"slug":   row.Slug,
+		"title":  row.Title,
+		"status": string(row.Status),
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"news": s.newsWithImages(r, row)})
 }
 
@@ -324,6 +334,11 @@ func (s *Server) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать событие")
 		return
 	}
+	s.insertAudit(r, "event.create", "event", uuidString(row.ID), map[string]any{
+		"slug":   row.Slug,
+		"title":  row.Title,
+		"status": string(row.Status),
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{"event": eventFromRow(row)})
 }
 
@@ -357,6 +372,11 @@ func (s *Server) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить событие")
 		return
 	}
+	s.insertAudit(r, "event.update", "event", uuidString(row.ID), map[string]any{
+		"slug":   row.Slug,
+		"title":  row.Title,
+		"status": string(row.Status),
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"event": eventFromRow(row)})
 }
 
@@ -428,6 +448,10 @@ func (s *Server) handleUpsertPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить страницу")
 		return
 	}
+	s.insertAudit(r, "page.upsert", "page", slug, map[string]any{
+		"slug":  slug,
+		"title": title,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"page": pageFromRow(row)})
 }
 

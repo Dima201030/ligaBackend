@@ -12,6 +12,61 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countClubOrganizerAuditLogs = `-- name: CountClubOrganizerAuditLogs :one
+SELECT COUNT(*)::bigint AS count
+FROM audit_log a
+WHERE (
+    a.action LIKE 'tournament.%'
+    OR a.action LIKE 'bracket.%'
+    OR a.action LIKE 'match.%'
+    OR a.action LIKE 'application.%'
+    OR a.action LIKE 'player.%'
+    OR a.action LIKE 'membership.%'
+    OR a.action LIKE 'registration.%'
+    OR a.action LIKE 'rating.%'
+    OR a.action LIKE 'news.%'
+    OR a.action LIKE 'event.%'
+    OR a.action LIKE 'page.%'
+    OR a.action LIKE 'club.%'
+    OR a.action LIKE 'court.%'
+)
+AND (
+    (a.diff->>'club_id') = $1::text
+    OR (
+        a.entity = 'tournament'
+        AND EXISTS (
+            SELECT 1 FROM tournaments t
+            WHERE t.id::text = a.entity_id
+              AND t.club_id = $1
+        )
+    )
+    OR (
+        a.entity = 'match'
+        AND EXISTS (
+            SELECT 1
+            FROM matches m
+            JOIN tournaments t ON t.id = m.tournament_id
+            WHERE m.id::text = a.entity_id
+              AND t.club_id = $1
+        )
+    )
+)
+AND NOT EXISTS (
+    SELECT 1 FROM club_memberships om
+    WHERE om.user_id = a.actor_id
+      AND om.club_id = $1
+      AND om.role = 'owner'
+      AND om.status = 'active'
+)
+`
+
+func (q *Queries) CountClubOrganizerAuditLogs(ctx context.Context, clubID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countClubOrganizerAuditLogs, clubID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertAuditLog = `-- name: InsertAuditLog :one
 INSERT INTO audit_log (actor_id, action, entity, entity_id, diff, ip, user_agent)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -51,4 +106,124 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listClubOrganizerAuditLogs = `-- name: ListClubOrganizerAuditLogs :many
+SELECT
+    a.id,
+    a.actor_id,
+    a.action,
+    a.entity,
+    a.entity_id,
+    a.diff,
+    a.ip,
+    a.user_agent,
+    a.created_at,
+    u.email AS actor_email,
+    u.first_name AS actor_first_name,
+    u.last_name AS actor_last_name
+FROM audit_log a
+LEFT JOIN users u ON u.id = a.actor_id
+WHERE (
+    a.action LIKE 'tournament.%'
+    OR a.action LIKE 'bracket.%'
+    OR a.action LIKE 'match.%'
+    OR a.action LIKE 'application.%'
+    OR a.action LIKE 'player.%'
+    OR a.action LIKE 'membership.%'
+    OR a.action LIKE 'registration.%'
+    OR a.action LIKE 'rating.%'
+    OR a.action LIKE 'news.%'
+    OR a.action LIKE 'event.%'
+    OR a.action LIKE 'page.%'
+    OR a.action LIKE 'club.%'
+    OR a.action LIKE 'court.%'
+)
+AND (
+    (a.diff->>'club_id') = $1::text
+    OR (
+        a.entity = 'tournament'
+        AND EXISTS (
+            SELECT 1 FROM tournaments t
+            WHERE t.id::text = a.entity_id
+              AND t.club_id = $1
+        )
+    )
+    OR (
+        a.entity = 'match'
+        AND EXISTS (
+            SELECT 1
+            FROM matches m
+            JOIN tournaments t ON t.id = m.tournament_id
+            WHERE m.id::text = a.entity_id
+              AND t.club_id = $1
+        )
+    )
+)
+AND NOT EXISTS (
+    SELECT 1 FROM club_memberships om
+    WHERE om.user_id = a.actor_id
+      AND om.club_id = $1
+      AND om.role = 'owner'
+      AND om.status = 'active'
+)
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListClubOrganizerAuditLogsParams struct {
+	ClubID      string
+	OffsetCount int32
+	LimitCount  int32
+}
+
+type ListClubOrganizerAuditLogsRow struct {
+	ID             int64
+	ActorID        pgtype.UUID
+	Action         string
+	Entity         string
+	EntityID       pgtype.Text
+	Diff           []byte
+	Ip             *netip.Addr
+	UserAgent      pgtype.Text
+	CreatedAt      pgtype.Timestamptz
+	ActorEmail     pgtype.Text
+	ActorFirstName pgtype.Text
+	ActorLastName  pgtype.Text
+}
+
+// Owner journal of organizer mutations for one club.
+// Scoped via diff.club_id or tournament/match entity ownership.
+// Excludes actors who are active owners of this club (focus: organizers).
+func (q *Queries) ListClubOrganizerAuditLogs(ctx context.Context, arg ListClubOrganizerAuditLogsParams) ([]ListClubOrganizerAuditLogsRow, error) {
+	rows, err := q.db.Query(ctx, listClubOrganizerAuditLogs, arg.ClubID, arg.OffsetCount, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClubOrganizerAuditLogsRow{}
+	for rows.Next() {
+		var i ListClubOrganizerAuditLogsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorID,
+			&i.Action,
+			&i.Entity,
+			&i.EntityID,
+			&i.Diff,
+			&i.Ip,
+			&i.UserAgent,
+			&i.CreatedAt,
+			&i.ActorEmail,
+			&i.ActorFirstName,
+			&i.ActorLastName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

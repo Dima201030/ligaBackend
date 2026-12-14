@@ -594,6 +594,12 @@ func (s *Server) handleOrganizerAddRegistration(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	s.insertAudit(r, "registration.add", "registration", uuidString(reg.ID), map[string]any{
+		"tournament_id": uuidString(tour.ID),
+		"player_id":     uuidString(playerID),
+		"status":        string(reg.Status),
+	})
+
 	writeJSON(w, http.StatusCreated, map[string]any{"registration": registrationFromModel(reg)})
 }
 
@@ -663,6 +669,13 @@ func (s *Server) handleUpdateOrganizerRegistrationStatus(w http.ResponseWriter, 
 	if promoted != nil {
 		s.enqueueTournamentRegistrationEmail(ctx, tour, *promoted)
 	}
+
+	s.insertAudit(r, "registration.status", "registration", uuidString(reg.ID), map[string]any{
+		"tournament_id": uuidString(tour.ID),
+		"player_id":     uuidString(reg.PlayerID),
+		"before":        string(before.Status),
+		"after":         string(reg.Status),
+	})
 
 	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationFromModel(reg)})
 }

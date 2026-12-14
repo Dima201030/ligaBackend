@@ -140,5 +140,9 @@ func (s *Server) handlePatchOrganizerClub(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить клуб")
 		return
 	}
+	s.insertAudit(r, "club.update", "club", uuidString(updated.ID), map[string]any{
+		"name": name,
+		"city": city,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"club": organizerClubFromRow(updated)})
 }
