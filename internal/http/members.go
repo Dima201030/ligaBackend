@@ -544,6 +544,11 @@ func (s *Server) handleDeleteClubMember(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить участника")
 		return
 	}
+	s.insertAudit(r, "membership.delete", "club_membership", uuidString(row.UserID), map[string]any{
+		"membership_id":  uuidString(id),
+		"role":           string(row.Role),
+		"account_erased": eraseAccount,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"member":         memberFromGetRow(updated),
 		"account_erased": eraseAccount,

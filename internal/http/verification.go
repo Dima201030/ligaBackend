@@ -174,6 +174,11 @@ func (s *Server) handleConfirmPlayerVerification(w http.ResponseWriter, r *http.
 		return
 	}
 
+	s.insertAudit(r, "player.verify", "user", uuidString(prof.UserID), map[string]any{
+		"verification_status": string(prof.VerificationStatus),
+		"level":               prof.Level,
+	})
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"player": map[string]any{
 			"id":                  uuidString(prof.UserID),

@@ -215,6 +215,7 @@ func NewWithOptions(opts Options) *Server {
 			admin.Delete("/news/{id}/images/{imageID}", s.handleDeleteNewsImage)
 			admin.Post("/events/{id}/cover", s.handleAttachEventCover)
 			admin.Get("/analytics/summary", s.handleOrganizerAnalyticsSummary)
+			admin.Get("/audit-logs", s.handleListOrganizerAuditLogs)
 		})
 	})
 

@@ -154,6 +154,10 @@ func (s *Server) handleDeleteOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	s.insertAudit(r, "player.delete", "user", uuidString(id), map[string]any{
+		"erased": true,
+	})
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"message": "Аккаунт удалён и обезличен во всех списках.",

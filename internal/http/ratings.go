@@ -225,6 +225,13 @@ func (s *Server) handleManualRating(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось скорректировать рейтинг")
 		return
 	}
+	s.insertAudit(r, "rating.manual", "user", uuidString(playerID), map[string]any{
+		"season":       season,
+		"points_delta": req.PointsDelta,
+		"rating_delta": req.RatingDelta,
+		"discipline":   req.Discipline,
+		"reason":       strings.TrimSpace(req.Reason),
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"event": ratingEventJSON{
 			ID:          uuidString(ev.ID),
@@ -274,6 +281,10 @@ func (s *Server) handleApplyTournamentRatings(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось начислить очки")
 		return
 	}
+	s.insertAudit(r, "rating.apply_tournament", "tournament", uuidString(tour.ID), map[string]any{
+		"applied": n,
+		"season":  tour.Season,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"applied": n, "tournament_id": uuidString(tour.ID)})
 }
 
@@ -293,6 +304,10 @@ func (s *Server) handleRatingSnapshot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось пересчитать таблицу")
 		return
 	}
+	s.insertAudit(r, "rating.snapshot", "club", uuidString(s.currentClubID(r)), map[string]any{
+		"season":  season,
+		"players": n,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"season":        season,
 		"players":       n,

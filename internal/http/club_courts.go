@@ -157,6 +157,10 @@ func (s *Server) handleCreateOrganizerCourt(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать корт")
 		return
 	}
+	s.insertAudit(r, "court.create", "court", uuidString(row.ID), map[string]any{
+		"name":    row.Name,
+		"surface": string(row.Surface),
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{"court": clubCourtFromRow(row)})
 }
 
@@ -235,6 +239,10 @@ func (s *Server) handlePatchOrganizerCourt(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить корт")
 		return
 	}
+	s.insertAudit(r, "court.update", "court", uuidString(row.ID), map[string]any{
+		"name":    row.Name,
+		"surface": string(row.Surface),
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"court": clubCourtFromRow(row)})
 }
 
@@ -267,5 +275,6 @@ func (s *Server) handleDeleteOrganizerCourt(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить корт")
 		return
 	}
+	s.insertAudit(r, "court.delete", "court", uuidString(id), map[string]any{})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
