@@ -107,6 +107,8 @@ func (s *Server) handleListOrganizerPlayers(w http.ResponseWriter, r *http.Reque
 }
 
 type updatePlayerRequest struct {
+	FirstName    *string `json:"first_name"`
+	LastName     *string `json:"last_name"`
 	Level        *string `json:"level"`
 	Gender       *string `json:"gender"`
 	City         *string `json:"city"`
@@ -125,6 +127,20 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
 		return
+	}
+	namePatch := req.FirstName != nil || req.LastName != nil
+	var firstName, lastName string
+	if namePatch {
+		if req.FirstName == nil || req.LastName == nil {
+			writeError(w, http.StatusBadRequest, "validation", "Укажите и имя, и фамилию")
+			return
+		}
+		firstName = strings.TrimSpace(*req.FirstName)
+		lastName = strings.TrimSpace(*req.LastName)
+		if firstName == "" || lastName == "" {
+			writeError(w, http.StatusBadRequest, "validation", "Имя и фамилия не могут быть пустыми")
+			return
+		}
 	}
 	if req.Level != nil && !auth.ValidLevel(strings.TrimSpace(*req.Level)) {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректная категория")
@@ -162,7 +178,31 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	prof, err := s.store.Queries.UpdateProfilePublic(r.Context(), sqlc.UpdateProfilePublicParams{
+	ctx := r.Context()
+	before, err := s.store.Queries.GetUserByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Игрок не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить игрока")
+		return
+	}
+
+	user := before
+	if namePatch {
+		user, err = s.store.Queries.UpdateUserNames(ctx, sqlc.UpdateUserNamesParams{
+			ID:        id,
+			FirstName: firstName,
+			LastName:  lastName,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить ФИО")
+			return
+		}
+	}
+
+	prof, err := s.store.Queries.UpdateProfilePublic(ctx, sqlc.UpdateProfilePublicParams{
 		UserID:       id,
 		Level:        optionalTextPtr(req.Level),
 		Gender:       optionalTextPtr(req.Gender),
@@ -179,15 +219,31 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить игрока")
 		return
 	}
-	s.insertAudit(r, "player.update", "user", uuidString(prof.UserID), map[string]any{
+
+	diff := map[string]any{
 		"level":  prof.Level,
 		"status": prof.PlayerStatus,
 		"city":   prof.City,
-	})
+	}
+	if namePatch {
+		diff["before"] = map[string]any{
+			"first_name": before.FirstName,
+			"last_name":  before.LastName,
+		}
+		diff["after"] = map[string]any{
+			"first_name": user.FirstName,
+			"last_name":  user.LastName,
+		}
+		diff["first_name"] = user.FirstName
+		diff["last_name"] = user.LastName
+	}
+	s.insertAudit(r, "player.update", "user", uuidString(prof.UserID), diff)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"player": map[string]any{
 			"id":             uuidString(prof.UserID),
 			"slug":           prof.Slug,
+			"first_name":     user.FirstName,
+			"last_name":      user.LastName,
 			"level":          prof.Level,
 			"status":         prof.PlayerStatus,
 			"rating":         prof.Rating,
