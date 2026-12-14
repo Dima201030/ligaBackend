@@ -88,6 +88,7 @@ func createOpenTournament(t *testing.T, store *db.Store, slug string, max int32)
 		CoverUrl:             pgtype.Text{},
 		Season:               int32(now.Year()),
 		CreatedBy:            pgtype.UUID{},
+		TeamConfig:           []byte("{}"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -509,6 +510,8 @@ func TestFinalScoreCompletesTournamentAndAwards(t *testing.T) {
 		MaxParticipants:      tour.MaxParticipants,
 		CoverUrl:             tour.CoverUrl,
 		Season:               tour.Season,
+		TeamConfig:           tour.TeamConfig,
+		CreatedBy:            tour.CreatedBy,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -804,6 +807,204 @@ func TestRetireAppliesHalfElo(t *testing.T) {
 	}
 }
 
+func TestScoreCorrectionRecalculatesElo(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	slug := fmt.Sprintf("elo-corr-%d", time.Now().UnixNano())
+	tour := createOpenTournament(t, store, slug, 2)
+	players := confirmPlayers(t, store, tour.ID, 2, slug)
+	actor := createPlayer(t, store, fmt.Sprintf("org-%s@test.local", slug))
+
+	if _, _, err := matches.Generate(ctx, store, matches.GenerateInput{
+		TournamentID: tour.ID, Seeding: "seed", ActorID: actor,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := matches.Publish(ctx, store, tour.ID, actor); err != nil {
+		t.Fatal(err)
+	}
+	all, err := store.Queries.ListMatchesByTournament(ctx, tour.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var final sqlc.Match
+	for _, m := range all {
+		if !m.IsBye && m.Status == sqlc.MatchStatusScheduled && !m.NextMatchID.Valid {
+			final = m
+			break
+		}
+	}
+	if !final.ID.Valid {
+		t.Fatal("no final")
+	}
+	sides, err := store.Queries.ListMatchSidesByMatchIDs(ctx, []pgtype.UUID{final.ID})
+	if err != nil || len(sides) != 2 {
+		t.Fatalf("sides: %v len=%d", err, len(sides))
+	}
+	var side1ID, side2ID pgtype.UUID
+	for _, s := range sides {
+		if s.Side == 1 {
+			side1ID = s.PlayerID
+		} else {
+			side2ID = s.PlayerID
+		}
+	}
+	if !side1ID.Valid || !side2ID.Valid {
+		t.Fatal("incomplete sides")
+	}
+	_ = players
+
+	matchEvents := func(pid pgtype.UUID) []sqlc.RatingEvent {
+		t.Helper()
+		rows, err := store.Queries.ListRatingEventsByPlayer(ctx, sqlc.ListRatingEventsByPlayerParams{
+			PlayerID: pid, Limit: 20,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]sqlc.RatingEvent, 0, len(rows))
+		for _, ev := range rows {
+			if ev.Kind == sqlc.RatingEventKindMatch && ev.MatchID.Valid &&
+				ev.MatchID.Bytes == final.ID.Bytes {
+				out = append(out, ev)
+			}
+		}
+		return out
+	}
+
+	// 1) First score → match rating events for both players.
+	outcome, err := matches.SubmitScore(ctx, store, matches.ScoreInput{
+		MatchID: final.ID,
+		Sets: []matches.SetScore{
+			{Side1: 6, Side2: 4},
+			{Side1: 6, Side2: 3},
+		},
+		Version: final.Version,
+		ActorID: actor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev1 := matchEvents(side1ID)
+	ev2 := matchEvents(side2ID)
+	if len(ev1) != 1 || len(ev2) != 1 {
+		t.Fatalf("first score events: side1=%d side2=%d want 1 each", len(ev1), len(ev2))
+	}
+	if ev1[0].RatingDelta <= 0 {
+		t.Fatalf("side1 winner delta=%v want >0", ev1[0].RatingDelta)
+	}
+	if ev2[0].RatingDelta >= 0 {
+		t.Fatalf("side2 loser delta=%v want <0", ev2[0].RatingDelta)
+	}
+	firstWinnerDelta := ev1[0].RatingDelta
+	firstLoserDelta := ev2[0].RatingDelta
+
+	prof1AfterFirst, err := store.Queries.GetProfileByUserID(ctx, side1ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof2AfterFirst, err := store.Queries.GetProfileByUserID(ctx, side2ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 2) Winner flip → deltas rewritten (no duplicate events).
+	outcome2, err := matches.SubmitScore(ctx, store, matches.ScoreInput{
+		MatchID: outcome.Match.ID,
+		Sets: []matches.SetScore{
+			{Side1: 4, Side2: 6},
+			{Side1: 3, Side2: 6},
+		},
+		Version: outcome.Match.Version,
+		ActorID: actor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome2.Match.WinnerSide.Valid || outcome2.Match.WinnerSide.Int16 != 2 {
+		t.Fatalf("corrected winner=%v want 2", outcome2.Match.WinnerSide)
+	}
+	ev1 = matchEvents(side1ID)
+	ev2 = matchEvents(side2ID)
+	if len(ev1) != 1 || len(ev2) != 1 {
+		t.Fatalf("after flip events: side1=%d side2=%d want 1 each", len(ev1), len(ev2))
+	}
+	if ev1[0].RatingDelta >= 0 {
+		t.Fatalf("side1 after flip delta=%v want <0", ev1[0].RatingDelta)
+	}
+	if ev2[0].RatingDelta <= 0 {
+		t.Fatalf("side2 after flip delta=%v want >0", ev2[0].RatingDelta)
+	}
+	allMatchEvents, err := store.Queries.ListMatchRatingEventsByMatch(ctx, final.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allMatchEvents) != 2 {
+		t.Fatalf("match events after flip=%d want 2", len(allMatchEvents))
+	}
+
+	prof1AfterFlip, err := store.Queries.GetProfileByUserID(ctx, side1ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof2AfterFlip, err := store.Queries.GetProfileByUserID(ctx, side2ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prof1AfterFlip.Wins != 0 || prof1AfterFlip.Losses != 1 {
+		t.Fatalf("side1 after flip wins=%d losses=%d want 0/1", prof1AfterFlip.Wins, prof1AfterFlip.Losses)
+	}
+	if prof2AfterFlip.Wins != 1 || prof2AfterFlip.Losses != 0 {
+		t.Fatalf("side2 after flip wins=%d losses=%d want 1/0", prof2AfterFlip.Wins, prof2AfterFlip.Losses)
+	}
+	if prof1AfterFirst.Rating == prof1AfterFlip.Rating {
+		t.Fatal("side1 rating should change after winner flip")
+	}
+	if prof2AfterFirst.Rating == prof2AfterFlip.Rating {
+		t.Fatal("side2 rating should change after winner flip")
+	}
+
+	flipWinnerDelta := ev2[0].RatingDelta
+	flipLoserDelta := ev1[0].RatingDelta
+
+	// 3) Identical score again → still one event per player, same deltas.
+	outcome3, err := matches.SubmitScore(ctx, store, matches.ScoreInput{
+		MatchID: outcome2.Match.ID,
+		Sets: []matches.SetScore{
+			{Side1: 4, Side2: 6},
+			{Side1: 3, Side2: 6},
+		},
+		Version: outcome2.Match.Version,
+		ActorID: actor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = outcome3
+	ev1 = matchEvents(side1ID)
+	ev2 = matchEvents(side2ID)
+	if len(ev1) != 1 || len(ev2) != 1 {
+		t.Fatalf("identical re-score events: side1=%d side2=%d want 1 each", len(ev1), len(ev2))
+	}
+	allMatchEvents, err = store.Queries.ListMatchRatingEventsByMatch(ctx, final.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allMatchEvents) != 2 {
+		t.Fatalf("match events after identical=%d want 2 (no duplicates)", len(allMatchEvents))
+	}
+	if absFloat(ev2[0].RatingDelta-flipWinnerDelta) > 1e-9 {
+		t.Fatalf("identical winner delta=%v want %v", ev2[0].RatingDelta, flipWinnerDelta)
+	}
+	if absFloat(ev1[0].RatingDelta-flipLoserDelta) > 1e-9 {
+		t.Fatalf("identical loser delta=%v want %v", ev1[0].RatingDelta, flipLoserDelta)
+	}
+	// Sanity: first-score deltas were the opposite signs of the flip.
+	if firstWinnerDelta <= 0 || firstLoserDelta >= 0 {
+		t.Fatalf("unexpected first deltas winner=%v loser=%v", firstWinnerDelta, firstLoserDelta)
+	}
+}
+
 func absFloat(v float64) float64 {
 	if v < 0 {
 		return -v
@@ -839,6 +1040,7 @@ func TestRoundRobinCompletesWhenAllMatchesClosed(t *testing.T) {
 		CoverUrl:             pgtype.Text{},
 		Season:               int32(now.Year()),
 		CreatedBy:            pgtype.UUID{},
+		TeamConfig:           []byte("{}"),
 	})
 	if err != nil {
 		t.Fatal(err)

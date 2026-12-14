@@ -31,6 +31,18 @@ SELECT EXISTS(
     WHERE match_id = $1 AND player_id = $2 AND kind = 'match'
 )::bool AS exists;
 
+-- name: ListMatchRatingEventsByMatch :many
+SELECT id, player_id, match_id, tournament_id, kind, discipline,
+       points_delta, rating_delta, rating_after, points_after,
+       config_id, reason, created_by, created_at
+FROM rating_events
+WHERE match_id = $1 AND kind = 'match'
+ORDER BY created_at ASC, id ASC;
+
+-- name: DeleteMatchRatingEventsByMatch :exec
+DELETE FROM rating_events
+WHERE match_id = $1 AND kind = 'match';
+
 -- name: RatingEventExistsForTournament :one
 SELECT EXISTS(
     SELECT 1 FROM rating_events

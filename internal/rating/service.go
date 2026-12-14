@@ -127,6 +127,90 @@ func ApplyMatchElo(ctx context.Context, q *sqlc.Queries, in MatchEloInput) error
 	return applySide(in.Side2, avg1, in.WinnerSide == 2)
 }
 
+// RevertMatchElo rolls back match-kind rating_events for a match: restores
+// profile rating/matches/wins/losses and deletes the events so ApplyMatchElo
+// can rewrite them (used on score correction).
+func RevertMatchElo(ctx context.Context, q *sqlc.Queries, matchID pgtype.UUID) error {
+	if !matchID.Valid {
+		return nil
+	}
+	events, err := q.ListMatchRatingEventsByMatch(ctx, matchID)
+	if err != nil {
+		return err
+	}
+	if len(events) == 0 {
+		return nil
+	}
+
+	match, err := q.GetMatchByID(ctx, matchID)
+	if err != nil {
+		return err
+	}
+	sides, err := q.ListMatchSidesByMatchIDs(ctx, []pgtype.UUID{matchID})
+	if err != nil {
+		return err
+	}
+	playerSide := make(map[string]int16, len(sides)*2)
+	for _, s := range sides {
+		if s.PlayerID.Valid {
+			playerSide[uuidString(s.PlayerID)] = s.Side
+		}
+		if s.PartnerID.Valid {
+			playerSide[uuidString(s.PartnerID)] = s.Side
+		}
+	}
+	var winnerSide int16
+	if match.WinnerSide.Valid {
+		winnerSide = match.WinnerSide.Int16
+	}
+
+	minRating := DefaultCoeffs.MinRating
+	if tour, err := q.GetTournamentByID(ctx, match.TournamentID); err == nil {
+		if _, coeffs, cfgErr := loadConfig(ctx, q, tour.ClubID, tour.Season); cfgErr == nil {
+			minRating = coeffs.MinRating
+		}
+	}
+
+	for _, ev := range events {
+		prof, err := q.LockProfileForUpdate(ctx, ev.PlayerID)
+		if err != nil {
+			return err
+		}
+		winsInc, lossesInc := int32(0), int32(0)
+		if winnerSide != 0 {
+			if side, ok := playerSide[uuidString(ev.PlayerID)]; ok {
+				if side == winnerSide {
+					winsInc = -1
+				} else {
+					lossesInc = -1
+				}
+			}
+		}
+		matchesInc := int32(-1)
+		if prof.MatchesPlayed <= 0 {
+			matchesInc = 0
+		}
+		if winsInc < 0 && prof.Wins <= 0 {
+			winsInc = 0
+		}
+		if lossesInc < 0 && prof.Losses <= 0 {
+			lossesInc = 0
+		}
+		newRating := ApplyEloFloor(prof.Rating-ev.RatingDelta, minRating)
+		if _, err := q.ApplyProfileRatingDelta(ctx, sqlc.ApplyProfileRatingDeltaParams{
+			UserID:     ev.PlayerID,
+			Rating:     newRating,
+			Points:     prof.Points,
+			MatchesInc: matchesInc,
+			WinsInc:    winsInc,
+			LossesInc:  lossesInc,
+		}); err != nil {
+			return err
+		}
+	}
+	return q.DeleteMatchRatingEventsByMatch(ctx, matchID)
+}
+
 // ManualInput is an organizer adjustment with mandatory reason.
 type ManualInput struct {
 	ClubID      pgtype.UUID

@@ -111,6 +111,16 @@ func (q *Queries) CountMainDrawWins(ctx context.Context, arg CountMainDrawWinsPa
 	return wins, err
 }
 
+const deleteMatchRatingEventsByMatch = `-- name: DeleteMatchRatingEventsByMatch :exec
+DELETE FROM rating_events
+WHERE match_id = $1 AND kind = 'match'
+`
+
+func (q *Queries) DeleteMatchRatingEventsByMatch(ctx context.Context, matchID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMatchRatingEventsByMatch, matchID)
+	return err
+}
+
 const getLatestRatingConfig = `-- name: GetLatestRatingConfig :one
 SELECT id, club_id, season, version, coefficients, active_from, created_by, created_at
 FROM rating_configs
@@ -534,6 +544,50 @@ func (q *Queries) ListLatestRankings(ctx context.Context, arg ListLatestRankings
 			&i.Level,
 			&i.PlayerStatus,
 			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMatchRatingEventsByMatch = `-- name: ListMatchRatingEventsByMatch :many
+SELECT id, player_id, match_id, tournament_id, kind, discipline,
+       points_delta, rating_delta, rating_after, points_after,
+       config_id, reason, created_by, created_at
+FROM rating_events
+WHERE match_id = $1 AND kind = 'match'
+ORDER BY created_at ASC, id ASC
+`
+
+func (q *Queries) ListMatchRatingEventsByMatch(ctx context.Context, matchID pgtype.UUID) ([]RatingEvent, error) {
+	rows, err := q.db.Query(ctx, listMatchRatingEventsByMatch, matchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RatingEvent{}
+	for rows.Next() {
+		var i RatingEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlayerID,
+			&i.MatchID,
+			&i.TournamentID,
+			&i.Kind,
+			&i.Discipline,
+			&i.PointsDelta,
+			&i.RatingDelta,
+			&i.RatingAfter,
+			&i.PointsAfter,
+			&i.ConfigID,
+			&i.Reason,
+			&i.CreatedBy,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
