@@ -72,6 +72,7 @@ Compose поднимает `db` → `migrate` (goose up) → `api`.
 | GET | `/api/tournaments/{slug}/matches/events` | Live SSE (snapshot/update + heartbeat) |
 | GET | `/api/organizer/tournaments/{id}/bracket` | Сетка организатора (draft/published) |
 | POST | `/api/organizer/tournaments/{id}/bracket/generate` | Генерация из confirmed |
+| POST | `/api/organizer/tournaments/{id}/bracket/groups` | Пересборка групп (groups_playoff; до сыгранных матчей) |
 | POST | `/api/organizer/tournaments/{id}/bracket/publish` | Публикация сетки |
 | GET | `/api/organizer/tournaments/{id}/matches` | Матчи турнира |
 | GET | `/api/organizer/tournaments/{id}/matches/sync` | Live poll матчей турнира (organizer+) |
@@ -119,6 +120,10 @@ Compose поднимает `db` → `migrate` (goose up) → `api`.
 
 Сетки: генерация только из `confirmed` (не waitlist). Повторная генерация запрещена,
 если есть матчи со статусом `completed`/`walkover`. Публикация draft→published.
+Правка состава групп (`POST …/bracket/groups`) — тот же запрет при сыгранных матчах
+(`bracket_locked`); иначе безопасный rebuild группового RR + плей-офф и сброс в draft.
+В `groups_playoff` при размере группы 3 по умолчанию в плей-офф выходят все трое
+(не top-2); `qualifiers_per_group` можно задать явно, верхняя граница — размер группы.
 Счёт и walkover в одной транзакции с переносом победителя в `next_match`
 (и проигравшего в матч за 3-е место при olympic+third_place). Оптимистичная
 блокировка по `version`. Форматы: olympic, round_robin, groups_playoff,
