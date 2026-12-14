@@ -32,13 +32,31 @@ func publicPhoneString(phone string) *string {
 	return &v
 }
 
-func unreliablePhone(phone string) bool {
-	digits := strings.Map(func(r rune) rune {
+func phoneDigits(phone string) string {
+	return strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' {
 			return r
 		}
 		return -1
 	}, phone)
+}
+
+// phoneDigitsForMatch returns last 10 digits for identity matching, or "" if
+// the phone is blank/unreliable (do not treat junk as a unique key).
+func phoneDigitsForMatch(phone string) string {
+	v := strings.TrimSpace(phone)
+	if v == "" || unreliablePhone(v) {
+		return ""
+	}
+	digits := phoneDigits(v)
+	if len(digits) < 10 {
+		return ""
+	}
+	return digits[len(digits)-10:]
+}
+
+func unreliablePhone(phone string) bool {
+	digits := phoneDigits(phone)
 	if len(digits) < 10 {
 		return true
 	}
