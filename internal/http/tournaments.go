@@ -91,6 +91,11 @@ type updateRegistrationStatusRequest struct {
 	Status string `json:"status"`
 }
 
+type updateRegistrationPairRequest struct {
+	PartnerID         *string `json:"partner_id"`
+	LookingForPartner *bool   `json:"looking_for_partner"`
+}
+
 func (s *Server) handleListPublicTournaments(w http.ResponseWriter, r *http.Request) {
 	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
 	category := strings.TrimSpace(r.URL.Query().Get("category"))
@@ -558,9 +563,10 @@ func (s *Server) handleOrganizerAddRegistration(w http.ResponseWriter, r *http.R
 			writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор партнёра")
 			return
 		}
-	} else if tournaments.IsPairType(tour.Type) && !lookingForPartner {
-		// Organizer singles-path helper for pair events: seat as looking for partner.
-		lookingForPartner = true
+	}
+	if tournaments.IsPairType(tour.Type) && !partnerID.Valid && !lookingForPartner {
+		writeError(w, http.StatusBadRequest, "validation", "Для парного турнира укажите партнёра или отметьте «ищу партнёра»")
+		return
 	}
 
 	reg, err := tournaments.CreateRegistration(ctx, s.store, tournaments.CreateRegistrationInput{
@@ -676,6 +682,95 @@ func (s *Server) handleUpdateOrganizerRegistrationStatus(w http.ResponseWriter, 
 		"before":        string(before.Status),
 		"after":         string(reg.Status),
 	})
+
+	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationFromModel(reg)})
+}
+
+func (s *Server) handleUpdateOrganizerRegistrationPair(w http.ResponseWriter, r *http.Request) {
+	tournamentID, err := parseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор турнира")
+		return
+	}
+	regID, err := parseUUID(chi.URLParam(r, "regId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор заявки")
+		return
+	}
+	tour, err := s.loadClubTournament(r, tournamentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
+		return
+	}
+	if !tournaments.IsPairType(tour.Type) {
+		writeError(w, http.StatusBadRequest, "not_pair_tournament", "Состав пары доступен только для парного и микста")
+		return
+	}
+
+	var req updateRegistrationPairRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
+		return
+	}
+
+	var partnerID pgtype.UUID
+	if req.PartnerID != nil && strings.TrimSpace(*req.PartnerID) != "" {
+		partnerID, err = parseUUID(strings.TrimSpace(*req.PartnerID))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор партнёра")
+			return
+		}
+	}
+	looking := false
+	if req.LookingForPartner != nil {
+		looking = *req.LookingForPartner
+	}
+	if !partnerID.Valid && !looking {
+		writeError(w, http.StatusBadRequest, "validation", "Укажите партнёра или отметьте «ищу партнёра»")
+		return
+	}
+
+	reg, err := tournaments.UpdateRegistrationPair(r.Context(), s.store, tournaments.UpdateRegistrationPairInput{
+		TournamentID:      tournamentID,
+		RegistrationID:    regID,
+		PartnerID:         partnerID,
+		LookingForPartner: looking,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, tournaments.ErrNotPairTournament):
+			writeError(w, http.StatusBadRequest, "not_pair_tournament", "Состав пары доступен только для парного и микста")
+		case errors.Is(err, tournaments.ErrNotRegistered), errors.Is(err, tournaments.ErrRegistrationMismatch):
+			writeError(w, http.StatusNotFound, "not_found", "Заявка не найдена")
+		case errors.Is(err, tournaments.ErrTournamentNotFound):
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+		case errors.Is(err, tournaments.ErrSelfPartner):
+			writeError(w, http.StatusBadRequest, "validation", "Нельзя указать себя в качестве партнёра")
+		case errors.Is(err, tournaments.ErrPartnerRequired), errors.Is(err, tournaments.ErrInvalidPairFlags):
+			writeError(w, http.StatusBadRequest, "validation", "Укажите партнёра или отметьте «ищу партнёра»")
+		case errors.Is(err, tournaments.ErrPartnerNotFound):
+			writeError(w, http.StatusBadRequest, "validation", "Партнёр не найден или не подтверждён")
+		case errors.Is(err, tournaments.ErrPartnerBusy):
+			writeError(w, http.StatusConflict, "partner_busy", "Партнёр уже заявлен на этот турнир")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить пару")
+		}
+		return
+	}
+
+	pairDiff := map[string]any{
+		"tournament_id":       uuidString(tour.ID),
+		"player_id":           uuidString(reg.PlayerID),
+		"looking_for_partner": reg.LookingForPartner,
+	}
+	if reg.PartnerID.Valid {
+		pairDiff["partner_id"] = uuidString(reg.PartnerID)
+	}
+	s.insertAudit(r, "registration.pair", "registration", uuidString(reg.ID), pairDiff)
 
 	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationFromModel(reg)})
 }

@@ -26,6 +26,7 @@ var (
 	ErrInvalidStatus        = errors.New("invalid registration status")
 	ErrCapacityFull         = errors.New("tournament capacity full")
 	ErrRegistrationMismatch = errors.New("registration tournament mismatch")
+	ErrNotPairTournament    = errors.New("not pair tournament")
 )
 
 func isOccupyingStatus(s sqlc.RegistrationStatus) bool {
@@ -45,10 +46,11 @@ func parseRegistrationStatus(raw string) (sqlc.RegistrationStatus, bool) {
 	}
 }
 
-// IsPairType reports whether the tournament type needs a partner or looking_for_partner.
+// IsPairType reports whether the tournament type is doubles/mixed and needs a
+// partner or looking_for_partner. Team ties use a separate roster model.
 func IsPairType(t sqlc.TournamentType) bool {
 	switch t {
-	case sqlc.TournamentTypeDoubles, sqlc.TournamentTypeMixed, sqlc.TournamentTypeTeams:
+	case sqlc.TournamentTypeDoubles, sqlc.TournamentTypeMixed:
 		return true
 	default:
 		return false
@@ -124,23 +126,14 @@ func CreateRegistration(ctx context.Context, store *db.Store, in CreateRegistrat
 	}
 
 	if in.PartnerID.Valid {
-		partner, err := q.GetApprovedUserByID(ctx, in.PartnerID)
-		if err != nil {
+		if _, err := q.GetApprovedUserByID(ctx, in.PartnerID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return sqlc.Registration{}, ErrPartnerNotFound
 			}
 			return sqlc.Registration{}, err
 		}
-		_ = partner
-		partnerBusy, err := q.PlayerAlreadyActiveInTournament(ctx, sqlc.PlayerAlreadyActiveInTournamentParams{
-			TournamentID: in.TournamentID,
-			PlayerID:     in.PartnerID,
-		})
-		if err != nil {
+		if err := mergeLookingPartnerSeat(ctx, q, in.TournamentID, in.PartnerID); err != nil {
 			return sqlc.Registration{}, err
-		}
-		if partnerBusy {
-			return sqlc.Registration{}, ErrPartnerBusy
 		}
 	}
 
@@ -382,6 +375,158 @@ func UpdateRegistrationStatus(
 		return sqlc.Registration{}, nil, err
 	}
 	return reg, promoted, nil
+}
+
+type UpdateRegistrationPairInput struct {
+	TournamentID      pgtype.UUID
+	RegistrationID    pgtype.UUID
+	PartnerID         pgtype.UUID // Valid=false clears partner
+	LookingForPartner bool
+}
+
+// UpdateRegistrationPair sets or clears the partner on an active registration.
+// For doubles/mixed only. When the chosen partner has their own looking-for-partner
+// entry in the same tournament, that entry is cancelled so capacity stays in pairs.
+func UpdateRegistrationPair(
+	ctx context.Context,
+	store *db.Store,
+	in UpdateRegistrationPairInput,
+) (sqlc.Registration, error) {
+	tx, err := store.Pool.Begin(ctx)
+	if err != nil {
+		return sqlc.Registration{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := store.Queries.WithTx(tx)
+
+	tour, err := q.LockTournamentByID(ctx, in.TournamentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Registration{}, ErrTournamentNotFound
+		}
+		return sqlc.Registration{}, err
+	}
+	if !IsPairType(tour.Type) {
+		return sqlc.Registration{}, ErrNotPairTournament
+	}
+
+	before, err := q.LockRegistrationByID(ctx, in.RegistrationID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Registration{}, ErrNotRegistered
+		}
+		return sqlc.Registration{}, err
+	}
+	if !uuidEqual(before.TournamentID, in.TournamentID) {
+		return sqlc.Registration{}, ErrRegistrationMismatch
+	}
+	switch before.Status {
+	case sqlc.RegistrationStatusPending, sqlc.RegistrationStatusConfirmed, sqlc.RegistrationStatusWaitlist:
+	default:
+		return sqlc.Registration{}, ErrNotRegistered
+	}
+
+	partnerID := in.PartnerID
+	looking := in.LookingForPartner
+	if partnerID.Valid && looking {
+		return sqlc.Registration{}, ErrInvalidPairFlags
+	}
+	if partnerID.Valid && uuidEqual(partnerID, before.PlayerID) {
+		return sqlc.Registration{}, ErrSelfPartner
+	}
+	if !partnerID.Valid && !looking {
+		return sqlc.Registration{}, ErrPartnerRequired
+	}
+
+	samePartner := before.PartnerID.Valid && partnerID.Valid && uuidEqual(before.PartnerID, partnerID)
+	if partnerID.Valid && !samePartner {
+		if _, err := q.GetApprovedUserByID(ctx, partnerID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return sqlc.Registration{}, ErrPartnerNotFound
+			}
+			return sqlc.Registration{}, err
+		}
+		if err := mergeLookingPartnerSeat(ctx, q, in.TournamentID, partnerID); err != nil {
+			return sqlc.Registration{}, err
+		}
+	}
+
+	reg, err := q.SetRegistrationPair(ctx, sqlc.SetRegistrationPairParams{
+		ID:                in.RegistrationID,
+		PartnerID:         partnerID,
+		LookingForPartner: looking,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Registration{}, ErrNotRegistered
+		}
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return sqlc.Registration{}, ErrPartnerBusy
+		}
+		return sqlc.Registration{}, err
+	}
+
+	// Merging two looking seats into one pair frees capacity — promote waitlist.
+	occupied, err := q.CountOccupyingRegistrations(ctx, in.TournamentID)
+	if err != nil {
+		return sqlc.Registration{}, err
+	}
+	if occupied < tour.MaxParticipants {
+		wait, err := q.LockOldestWaitlist(ctx, in.TournamentID)
+		if err == nil {
+			if _, err := q.PromoteRegistration(ctx, wait.ID); err != nil {
+				return sqlc.Registration{}, err
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Registration{}, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return sqlc.Registration{}, err
+	}
+	return reg, nil
+}
+
+// mergeLookingPartnerSeat cancels an unpaired looking-for-partner seat so the
+// player can join another registration as partner_id. Returns ErrPartnerBusy
+// when the player is already in a formed pair or still occupies a seat.
+func mergeLookingPartnerSeat(ctx context.Context, q *sqlc.Queries, tournamentID, partnerID pgtype.UUID) error {
+	partnerReg, err := q.LockRegistrationByTournamentPlayer(ctx, sqlc.LockRegistrationByTournamentPlayerParams{
+		TournamentID: tournamentID,
+		PlayerID:     partnerID,
+	})
+	switch {
+	case err == nil:
+		switch partnerReg.Status {
+		case sqlc.RegistrationStatusPending, sqlc.RegistrationStatusConfirmed, sqlc.RegistrationStatusWaitlist:
+			if partnerReg.PartnerID.Valid {
+				return ErrPartnerBusy
+			}
+			if _, err := q.CancelRegistration(ctx, sqlc.CancelRegistrationParams{
+				TournamentID: tournamentID,
+				PlayerID:     partnerID,
+			}); err != nil {
+				return err
+			}
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return err
+	}
+
+	busy, err := q.PlayerAlreadyActiveInTournament(ctx, sqlc.PlayerAlreadyActiveInTournamentParams{
+		TournamentID: tournamentID,
+		PlayerID:     partnerID,
+	})
+	if err != nil {
+		return err
+	}
+	if busy {
+		return ErrPartnerBusy
+	}
+	return nil
 }
 
 func uuidEqual(a, b pgtype.UUID) bool {
