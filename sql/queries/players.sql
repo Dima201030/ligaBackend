@@ -246,3 +246,52 @@ WHERE p.club_id = sqlc.arg(club_id)
   AND (sqlc.narg(category)::text IS NULL OR p.level = sqlc.narg(category))
 ORDER BY u.created_at DESC
 LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
+
+-- name: FindClubPlayerIdentityMatches :many
+-- Duplicate guard for placeholder create: same club, FIO and/or phone digits.
+-- phone_digits is the last 10 digits (or NULL to skip phone match).
+SELECT
+    u.id,
+    u.email,
+    u.first_name,
+    u.last_name,
+    u.status AS user_status,
+    p.slug,
+    p.level,
+    p.phone,
+    p.player_status,
+    CASE
+        WHEN sqlc.narg(phone_digits)::text IS NOT NULL
+            AND NULLIF(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
+            AND right(regexp_replace(p.phone, '[^0-9]', '', 'g'), 10) = sqlc.narg(phone_digits)::text
+        THEN 'phone'
+        ELSE 'name'
+    END AS match_by
+FROM profiles p
+JOIN users u ON u.id = p.user_id
+WHERE p.club_id = sqlc.arg(club_id)
+  AND u.role = 'player'
+  AND u.status IN ('pending', 'approved')
+  AND p.player_status IN ('active', 'blocked')
+  AND NOT (u.first_name = 'Удалённый' AND u.last_name = 'аккаунт')
+  AND (
+    (
+      lower(trim(u.first_name)) = lower(trim(sqlc.arg(first_name)))
+      AND lower(trim(u.last_name)) = lower(trim(sqlc.arg(last_name)))
+    )
+    OR (
+      sqlc.narg(phone_digits)::text IS NOT NULL
+      AND NULLIF(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
+      AND right(regexp_replace(p.phone, '[^0-9]', '', 'g'), 10) = sqlc.narg(phone_digits)::text
+    )
+  )
+ORDER BY
+  CASE
+    WHEN sqlc.narg(phone_digits)::text IS NOT NULL
+      AND NULLIF(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
+      AND right(regexp_replace(p.phone, '[^0-9]', '', 'g'), 10) = sqlc.narg(phone_digits)::text
+    THEN 0
+    ELSE 1
+  END,
+  u.created_at ASC
+LIMIT 5;

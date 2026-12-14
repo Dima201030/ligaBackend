@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -66,6 +68,13 @@ func (s *Server) handleCreatePlaceholderPlayer(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	ctx := r.Context()
+	clubID := s.currentClubID(r)
+	if match, ok := s.findPlaceholderIdentityConflict(ctx, clubID, firstName, lastName, phone); ok {
+		writePlaceholderDuplicateConflict(w, match)
+		return
+	}
+
 	// Unusable password: random high-entropy secret the player never receives.
 	rawSecret, err := crypto.RandomBytes(32)
 	if err != nil {
@@ -78,7 +87,6 @@ func (s *Server) handleCreatePlaceholderPlayer(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	ctx := r.Context()
 	tx, err := s.store.Pool.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать игрока")
@@ -99,7 +107,6 @@ func (s *Server) handleCreatePlaceholderPlayer(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	clubID := s.currentClubID(r)
 	base := rating.NewProfileParams(user.ID, clubID, auth.TextOrNull(phone), level, firstName, lastName)
 	profile, err := q.CreateApprovedProfile(ctx, sqlc.CreateApprovedProfileParams{
 		UserID:           base.UserID,
@@ -459,4 +466,68 @@ func placeholderPlayerJSON(user sqlc.User, profile sqlc.Profile) map[string]any 
 		"is_placeholder":      !user.Email.Valid,
 		"member_since":        formatTS(profile.CreatedAt),
 	}
+}
+
+func (s *Server) findPlaceholderIdentityConflict(
+	ctx context.Context,
+	clubID pgtype.UUID,
+	firstName, lastName, phone string,
+) (sqlc.FindClubPlayerIdentityMatchesRow, bool) {
+	rows, err := s.store.Queries.FindClubPlayerIdentityMatches(ctx, sqlc.FindClubPlayerIdentityMatchesParams{
+		PhoneDigits: optionalText(phoneDigitsForMatch(phone)),
+		ClubID:      clubID,
+		FirstName:   firstName,
+		LastName:    lastName,
+	})
+	if err != nil || len(rows) == 0 {
+		return sqlc.FindClubPlayerIdentityMatchesRow{}, false
+	}
+	return rows[0], true
+}
+
+func writePlaceholderDuplicateConflict(w http.ResponseWriter, match sqlc.FindClubPlayerIdentityMatchesRow) {
+	isPlaceholder := !match.Email.Valid || strings.TrimSpace(match.Email.String) == ""
+	label := strings.TrimSpace(match.LastName + " " + match.FirstName)
+	kind := "игрок"
+	if isPlaceholder {
+		kind = "заготовка"
+	}
+	var message string
+	switch match.MatchBy {
+	case "phone":
+		message = fmt.Sprintf(
+			"Игрок с таким телефоном уже есть: %s (%s). Не создавайте дубликат — найдите в списке или свяжите с заявкой.",
+			label, kind,
+		)
+	default:
+		message = fmt.Sprintf(
+			"Игрок с таким ФИО уже есть: %s (%s). Не создавайте дубликат — найдите в списке или свяжите с заявкой.",
+			label, kind,
+		)
+	}
+	if email := strings.TrimSpace(emailString(match.Email)); email != "" {
+		message = fmt.Sprintf("%s Найденный аккаунт: %s.", message, email)
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"code":    "player_exists",
+		"message": message,
+		"match_by": match.MatchBy,
+		"existing_player": map[string]any{
+			"id":             uuidString(match.ID),
+			"first_name":     match.FirstName,
+			"last_name":      match.LastName,
+			"slug":           match.Slug,
+			"level":          match.Level,
+			"email":          emailString(match.Email),
+			"phone":          publicPhone(match.Phone),
+			"user_status":    string(match.UserStatus),
+			"is_placeholder": isPlaceholder,
+		},
+	})
+}
+
+// namesEqualFold reports exact FIO match after trim (same rule as SQL duplicate guard).
+func namesEqualFold(aFirst, aLast, bFirst, bLast string) bool {
+	return strings.EqualFold(strings.TrimSpace(aFirst), strings.TrimSpace(bFirst)) &&
+		strings.EqualFold(strings.TrimSpace(aLast), strings.TrimSpace(bLast))
 }

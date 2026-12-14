@@ -308,6 +308,112 @@ func (q *Queries) CreateProfile(ctx context.Context, arg CreateProfileParams) (P
 	return i, err
 }
 
+const findClubPlayerIdentityMatches = `-- name: FindClubPlayerIdentityMatches :many
+SELECT
+    u.id,
+    u.email,
+    u.first_name,
+    u.last_name,
+    u.status AS user_status,
+    p.slug,
+    p.level,
+    p.phone,
+    p.player_status,
+    CASE
+        WHEN $1::text IS NOT NULL
+            AND NULLIF(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
+            AND right(regexp_replace(p.phone, '[^0-9]', '', 'g'), 10) = $1::text
+        THEN 'phone'
+        ELSE 'name'
+    END AS match_by
+FROM profiles p
+JOIN users u ON u.id = p.user_id
+WHERE p.club_id = $2
+  AND u.role = 'player'
+  AND u.status IN ('pending', 'approved')
+  AND p.player_status IN ('active', 'blocked')
+  AND NOT (u.first_name = 'Удалённый' AND u.last_name = 'аккаунт')
+  AND (
+    (
+      lower(trim(u.first_name)) = lower(trim($3))
+      AND lower(trim(u.last_name)) = lower(trim($4))
+    )
+    OR (
+      $1::text IS NOT NULL
+      AND NULLIF(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
+      AND right(regexp_replace(p.phone, '[^0-9]', '', 'g'), 10) = $1::text
+    )
+  )
+ORDER BY
+  CASE
+    WHEN $1::text IS NOT NULL
+      AND NULLIF(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
+      AND right(regexp_replace(p.phone, '[^0-9]', '', 'g'), 10) = $1::text
+    THEN 0
+    ELSE 1
+  END,
+  u.created_at ASC
+LIMIT 5
+`
+
+type FindClubPlayerIdentityMatchesParams struct {
+	PhoneDigits pgtype.Text
+	ClubID      pgtype.UUID
+	FirstName   string
+	LastName    string
+}
+
+type FindClubPlayerIdentityMatchesRow struct {
+	ID           pgtype.UUID
+	Email        pgtype.Text
+	FirstName    string
+	LastName     string
+	UserStatus   UserStatus
+	Slug         string
+	Level        string
+	Phone        pgtype.Text
+	PlayerStatus string
+	MatchBy      string
+}
+
+// Duplicate guard for placeholder create: same club, FIO and/or phone digits.
+// phone_digits is the last 10 digits (or NULL to skip phone match).
+func (q *Queries) FindClubPlayerIdentityMatches(ctx context.Context, arg FindClubPlayerIdentityMatchesParams) ([]FindClubPlayerIdentityMatchesRow, error) {
+	rows, err := q.db.Query(ctx, findClubPlayerIdentityMatches,
+		arg.PhoneDigits,
+		arg.ClubID,
+		arg.FirstName,
+		arg.LastName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindClubPlayerIdentityMatchesRow{}
+	for rows.Next() {
+		var i FindClubPlayerIdentityMatchesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.FirstName,
+			&i.LastName,
+			&i.UserStatus,
+			&i.Slug,
+			&i.Level,
+			&i.Phone,
+			&i.PlayerStatus,
+			&i.MatchBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getProfileBySlug = `-- name: GetProfileBySlug :one
 SELECT user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status,
        birth_date, verification_status, verified_at, verified_by, verification_note,
