@@ -198,6 +198,16 @@ WHERE tm.tournament_id = $1
   AND t.status = 'completed'
   AND t.winner_team_id = tm.team_id;
 
+-- Players who appear on a completed/walkover/DQ rubber or match in this tournament.
+-- name: ListTeamPlayerIDsWithPlayedMatches :many
+SELECT DISTINCT tm.player_id
+FROM team_members tm
+JOIN match_sides ms ON ms.player_id = tm.player_id OR ms.partner_id = tm.player_id
+JOIN matches m ON m.id = ms.match_id AND m.tournament_id = tm.tournament_id
+WHERE tm.tournament_id = $1
+  AND m.is_bye = false
+  AND m.status IN ('completed', 'walkover', 'disqualified');
+
 -- name: CountConfirmedParticipants :one
 SELECT COUNT(*)::int AS count
 FROM registrations
