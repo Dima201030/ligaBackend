@@ -14,6 +14,7 @@ import (
 	"github.com/Dima201030/ligaBackend/internal/db/sqlc"
 	"github.com/Dima201030/ligaBackend/internal/rating"
 	"github.com/Dima201030/ligaBackend/internal/tournaments"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -312,6 +313,48 @@ func TestUpdateRegistrationPair_MergeLookingSeats(t *testing.T) {
 	}
 	if cancelled.Status != sqlc.RegistrationStatusCancelled {
 		t.Fatalf("partner seat should be cancelled, got %s", cancelled.Status)
+	}
+}
+
+func TestHardRemoveRegistration_DeletesAndPromotes(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	tour := createOpenTournamentTyped(t, store, "rm-"+itoa(suffix), 2, sqlc.TournamentTypeSingles)
+	p1 := createApprovedPlayer(t, store, "rm1-"+itoa(suffix)+"@example.com")
+	p2 := createApprovedPlayer(t, store, "rm2-"+itoa(suffix)+"@example.com")
+	p3 := createApprovedPlayer(t, store, "rm3-"+itoa(suffix)+"@example.com")
+
+	r1, err := tournaments.CreateRegistration(ctx, store, tournaments.CreateRegistrationInput{
+		TournamentID: tour.ID, PlayerID: p1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tournaments.CreateRegistration(ctx, store, tournaments.CreateRegistrationInput{
+		TournamentID: tour.ID, PlayerID: p2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r3, err := tournaments.CreateRegistration(ctx, store, tournaments.CreateRegistrationInput{
+		TournamentID: tour.ID, PlayerID: p3,
+	})
+	if err != nil || r3.Status != sqlc.RegistrationStatusWaitlist {
+		t.Fatalf("r3 waitlist: %+v err=%v", r3, err)
+	}
+
+	before, promoted, err := tournaments.HardRemoveRegistration(ctx, store, tour.ID, r1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.ID != r1.ID {
+		t.Fatalf("before id mismatch")
+	}
+	if promoted == nil || promoted.ID != r3.ID || promoted.Status != sqlc.RegistrationStatusConfirmed {
+		t.Fatalf("expected waitlist promote, got %+v", promoted)
+	}
+	if _, err := store.Queries.GetRegistrationByID(ctx, r1.ID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("registration row should be gone, err=%v", err)
 	}
 }
 

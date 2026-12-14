@@ -27,6 +27,7 @@ var (
 	ErrCapacityFull         = errors.New("tournament capacity full")
 	ErrRegistrationMismatch = errors.New("registration tournament mismatch")
 	ErrNotPairTournament    = errors.New("not pair tournament")
+	ErrHasPlayedMatches     = errors.New("registration has played matches")
 )
 
 func isOccupyingStatus(s sqlc.RegistrationStatus) bool {
@@ -527,6 +528,92 @@ func mergeLookingPartnerSeat(ctx context.Context, q *sqlc.Queries, tournamentID,
 		return ErrPartnerBusy
 	}
 	return nil
+}
+
+// HardRemoveRegistration permanently deletes a registration (singles or pair).
+// Finished matches block the delete; unfinished sides linked to the registration
+// are cleared. Occupying seats free capacity and may promote the waitlist.
+func HardRemoveRegistration(
+	ctx context.Context,
+	store *db.Store,
+	tournamentID, registrationID pgtype.UUID,
+) (before sqlc.Registration, promoted *sqlc.Registration, err error) {
+	tx, err := store.Pool.Begin(ctx)
+	if err != nil {
+		return sqlc.Registration{}, nil, err
+	}
+	defer tx.Rollback(ctx)
+	q := store.Queries.WithTx(tx)
+
+	tour, err := q.LockTournamentByID(ctx, tournamentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Registration{}, nil, ErrTournamentNotFound
+		}
+		return sqlc.Registration{}, nil, err
+	}
+
+	before, err = q.LockRegistrationByID(ctx, registrationID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Registration{}, nil, ErrNotRegistered
+		}
+		return sqlc.Registration{}, nil, err
+	}
+	if !uuidEqual(before.TournamentID, tournamentID) {
+		return sqlc.Registration{}, nil, ErrRegistrationMismatch
+	}
+
+	finished, err := q.CountFinishedMatchSidesForRegistration(ctx, registrationID)
+	if err != nil {
+		return sqlc.Registration{}, nil, err
+	}
+	if finished > 0 {
+		return sqlc.Registration{}, nil, ErrHasPlayedMatches
+	}
+
+	openSides, err := q.ListOpenMatchSidesForRegistration(ctx, registrationID)
+	if err != nil {
+		return sqlc.Registration{}, nil, err
+	}
+	for _, side := range openSides {
+		if _, err := q.ClearMatchSidePlayers(ctx, sqlc.ClearMatchSidePlayersParams{
+			MatchID: side.MatchID,
+			Side:    side.Side,
+			Label:   pgtype.Text{},
+		}); err != nil {
+			return sqlc.Registration{}, nil, err
+		}
+	}
+
+	wasOccupying := isOccupyingStatus(before.Status)
+	if err := q.DeleteRegistration(ctx, registrationID); err != nil {
+		return sqlc.Registration{}, nil, err
+	}
+
+	if wasOccupying {
+		occupied, err := q.CountOccupyingRegistrations(ctx, tournamentID)
+		if err != nil {
+			return sqlc.Registration{}, nil, err
+		}
+		if occupied < tour.MaxParticipants {
+			wait, err := q.LockOldestWaitlist(ctx, tournamentID)
+			if err == nil {
+				promotedReg, err := q.PromoteRegistration(ctx, wait.ID)
+				if err != nil {
+					return sqlc.Registration{}, nil, err
+				}
+				promoted = &promotedReg
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return sqlc.Registration{}, nil, err
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return sqlc.Registration{}, nil, err
+	}
+	return before, promoted, nil
 }
 
 func uuidEqual(a, b pgtype.UUID) bool {

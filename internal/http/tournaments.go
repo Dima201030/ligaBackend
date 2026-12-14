@@ -686,6 +686,65 @@ func (s *Server) handleUpdateOrganizerRegistrationStatus(w http.ResponseWriter, 
 	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationFromModel(reg)})
 }
 
+func (s *Server) handleHardRemoveOrganizerRegistration(w http.ResponseWriter, r *http.Request) {
+	tournamentID, err := parseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор турнира")
+		return
+	}
+	regID, err := parseUUID(chi.URLParam(r, "regId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор заявки")
+		return
+	}
+	tour, err := s.loadClubTournament(r, tournamentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
+		return
+	}
+
+	ctx := r.Context()
+	before, promoted, err := tournaments.HardRemoveRegistration(ctx, s.store, tournamentID, regID)
+	if err != nil {
+		switch {
+		case errors.Is(err, tournaments.ErrNotRegistered), errors.Is(err, tournaments.ErrRegistrationMismatch):
+			writeError(w, http.StatusNotFound, "not_found", "Заявка не найдена")
+		case errors.Is(err, tournaments.ErrTournamentNotFound):
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+		case errors.Is(err, tournaments.ErrHasPlayedMatches):
+			writeError(w, http.StatusConflict, "has_played_matches", "Нельзя удалить: у заявки уже есть сыгранные матчи. Сначала сбросьте результаты или сетку.")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить заявку")
+		}
+		return
+	}
+
+	if promoted != nil {
+		s.enqueueTournamentRegistrationEmail(ctx, tour, *promoted)
+	}
+
+	diff := map[string]any{
+		"tournament_id": uuidString(tour.ID),
+		"player_id":     uuidString(before.PlayerID),
+		"status":        string(before.Status),
+		"force":         true,
+	}
+	if before.PartnerID.Valid {
+		diff["partner_id"] = uuidString(before.PartnerID)
+	}
+	diff["looking_for_partner"] = before.LookingForPartner
+	s.insertAudit(r, "registration.remove", "registration", uuidString(before.ID), diff)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"removed": registrationFromModel(before),
+	})
+}
+
 func (s *Server) handleUpdateOrganizerRegistrationPair(w http.ResponseWriter, r *http.Request) {
 	tournamentID, err := parseUUID(chi.URLParam(r, "id"))
 	if err != nil {

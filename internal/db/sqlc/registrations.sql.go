@@ -122,6 +122,15 @@ func (q *Queries) CreateRegistration(ctx context.Context, arg CreateRegistration
 	return i, err
 }
 
+const deleteRegistration = `-- name: DeleteRegistration :exec
+DELETE FROM registrations WHERE id = $1
+`
+
+func (q *Queries) DeleteRegistration(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRegistration, id)
+	return err
+}
+
 const getApprovedUserByID = `-- name: GetApprovedUserByID :one
 SELECT id, email, password_hash, first_name, last_name, role, status,
        email_verified_at, created_at, updated_at
@@ -326,11 +335,21 @@ SELECT
     CASE
         WHEN r.player_id = $1 THEN partner_u.last_name
         ELSE pu.last_name
-    END::text AS partner_last_name
+    END::text AS partner_last_name,
+    CASE
+        WHEN r.player_id = $1 THEN partner_p.level
+        ELSE pp.level
+    END::text AS partner_level,
+    CASE
+        WHEN r.player_id = $1 THEN partner_p.slug
+        ELSE pp.slug
+    END::text AS partner_slug
 FROM registrations r
 JOIN tournaments t ON t.id = r.tournament_id
 JOIN users pu ON pu.id = r.player_id
+JOIN profiles pp ON pp.user_id = r.player_id
 LEFT JOIN users partner_u ON partner_u.id = r.partner_id
+LEFT JOIN profiles partner_p ON partner_p.user_id = r.partner_id
 WHERE (r.player_id = $1 OR r.partner_id = $1)
   AND r.status <> 'cancelled'
 ORDER BY t.starts_at ASC, r.created_at ASC
@@ -355,6 +374,8 @@ type ListRegistrationsByPlayerRow struct {
 	TournamentStatus   TournamentStatus
 	PartnerFirstName   string
 	PartnerLastName    string
+	PartnerLevel       string
+	PartnerSlug        string
 }
 
 func (q *Queries) ListRegistrationsByPlayer(ctx context.Context, playerID pgtype.UUID) ([]ListRegistrationsByPlayerRow, error) {
@@ -385,6 +406,8 @@ func (q *Queries) ListRegistrationsByPlayer(ctx context.Context, playerID pgtype
 			&i.TournamentStatus,
 			&i.PartnerFirstName,
 			&i.PartnerLastName,
+			&i.PartnerLevel,
+			&i.PartnerSlug,
 		); err != nil {
 			return nil, err
 		}

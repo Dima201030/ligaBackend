@@ -175,6 +175,9 @@ SELECT * FROM registrations WHERE id = $1;
 -- name: LockRegistrationByID :one
 SELECT * FROM registrations WHERE id = $1 FOR UPDATE;
 
+-- name: DeleteRegistration :exec
+DELETE FROM registrations WHERE id = $1;
+
 -- name: SetRegistrationStatus :one
 UPDATE registrations
 SET status = $2,
@@ -229,11 +232,21 @@ SELECT
     CASE
         WHEN r.player_id = sqlc.arg(player_id) THEN partner_u.last_name
         ELSE pu.last_name
-    END::text AS partner_last_name
+    END::text AS partner_last_name,
+    CASE
+        WHEN r.player_id = sqlc.arg(player_id) THEN partner_p.level
+        ELSE pp.level
+    END::text AS partner_level,
+    CASE
+        WHEN r.player_id = sqlc.arg(player_id) THEN partner_p.slug
+        ELSE pp.slug
+    END::text AS partner_slug
 FROM registrations r
 JOIN tournaments t ON t.id = r.tournament_id
 JOIN users pu ON pu.id = r.player_id
+JOIN profiles pp ON pp.user_id = r.player_id
 LEFT JOIN users partner_u ON partner_u.id = r.partner_id
+LEFT JOIN profiles partner_p ON partner_p.user_id = r.partner_id
 WHERE (r.player_id = sqlc.arg(player_id) OR r.partner_id = sqlc.arg(player_id))
   AND r.status <> 'cancelled'
 ORDER BY t.starts_at ASC, r.created_at ASC;
