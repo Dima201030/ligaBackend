@@ -89,7 +89,7 @@ Compose поднимает `db` → `migrate` (goose up) → `api`.
 | GET | `/api/players/{slug}/rating-events` | История рейтинга |
 | GET | `/api/rankings` | Таблица (`season`, `category`; live или snapshot) |
 | GET | `/api/organizer/players` | Игроки для организатора |
-| PATCH | `/api/organizer/players/{id}` | Правка профиля/категории/статуса |
+| PATCH | `/api/organizer/players/{id}` | Правка ФИО/профиля/категории/статуса |
 | POST | `/api/organizer/ratings/manual` | Ручная корректировка (с причиной) |
 | POST | `/api/organizer/ratings/snapshot` | Снимок таблицы `rankings` |
 | POST | `/api/organizer/tournaments/{id}/ratings/apply` | Начисление очков за турнир |
