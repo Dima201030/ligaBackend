@@ -62,11 +62,12 @@ type tournamentJSON struct {
 }
 
 type playerBriefJSON struct {
-	ID        string `json:"id"`
-	Slug      string `json:"slug,omitempty"`
-	FirstName string `json:"first_name"`
-	LastName  string `json:"last_name"`
-	Level     string `json:"level"`
+	ID        string   `json:"id"`
+	Slug      string   `json:"slug,omitempty"`
+	FirstName string   `json:"first_name"`
+	LastName  string   `json:"last_name"`
+	Level     string   `json:"level"`
+	Rating    *float64 `json:"rating,omitempty"`
 }
 
 type registrationJSON struct {
@@ -147,8 +148,8 @@ func registrationFromListRow(row sqlc.ListRegistrationsByTournamentRow) registra
 	return registrationFromJoinedRow(
 		row.ID, row.TournamentID, row.PlayerID, row.PartnerID,
 		row.LookingForPartner, row.Status, row.Seed, row.WaitlistPosition, row.CreatedAt,
-		row.PlayerFirstName, row.PlayerLastName, row.PlayerLevel, row.PlayerSlug,
-		row.PartnerFirstName, row.PartnerLastName, row.PartnerLevel, row.PartnerSlug,
+		row.PlayerFirstName, row.PlayerLastName, row.PlayerLevel, row.PlayerSlug, row.PlayerRating,
+		row.PartnerFirstName, row.PartnerLastName, row.PartnerLevel, row.PartnerSlug, row.PartnerRating,
 	)
 }
 
@@ -156,8 +157,8 @@ func registrationFromOrganizerListRow(row sqlc.ListOrganizerRegistrationsByTourn
 	return registrationFromJoinedRow(
 		row.ID, row.TournamentID, row.PlayerID, row.PartnerID,
 		row.LookingForPartner, row.Status, row.Seed, row.WaitlistPosition, row.CreatedAt,
-		row.PlayerFirstName, row.PlayerLastName, row.PlayerLevel, row.PlayerSlug,
-		row.PartnerFirstName, row.PartnerLastName, row.PartnerLevel, row.PartnerSlug,
+		row.PlayerFirstName, row.PlayerLastName, row.PlayerLevel, row.PlayerSlug, row.PlayerRating,
+		row.PartnerFirstName, row.PartnerLastName, row.PartnerLevel, row.PartnerSlug, row.PartnerRating,
 	)
 }
 
@@ -168,8 +169,11 @@ func registrationFromJoinedRow(
 	seed, waitlistPosition pgtype.Int4,
 	createdAt pgtype.Timestamptz,
 	playerFirstName, playerLastName, playerLevel, playerSlug string,
+	playerRating float64,
 	partnerFirstName, partnerLastName, partnerLevel, partnerSlug pgtype.Text,
+	partnerRating pgtype.Float8,
 ) registrationJSON {
+	playerRatingCopy := playerRating
 	out := registrationJSON{
 		ID:                uuidString(id),
 		TournamentID:      uuidString(tournamentID),
@@ -183,6 +187,7 @@ func registrationFromJoinedRow(
 			FirstName: playerFirstName,
 			LastName:  playerLastName,
 			Level:     playerLevel,
+			Rating:    &playerRatingCopy,
 		},
 	}
 	if partnerID.Valid {
@@ -197,13 +202,18 @@ func registrationFromJoinedRow(
 			if partnerSlug.Valid {
 				slug = partnerSlug.String
 			}
-			out.Partner = &playerBriefJSON{
+			partner := &playerBriefJSON{
 				ID:        pid,
 				Slug:      slug,
 				FirstName: partnerFirstName.String,
 				LastName:  partnerLastName.String,
 				Level:     level,
 			}
+			if partnerRating.Valid {
+				r := partnerRating.Float64
+				partner.Rating = &r
+			}
+			out.Partner = partner
 		}
 	}
 	if seed.Valid {

@@ -225,10 +225,12 @@ SELECT
     pu.last_name AS player_last_name,
     pp.level AS player_level,
     pp.slug AS player_slug,
+    pp.rating AS player_rating,
     partner_u.first_name AS partner_first_name,
     partner_u.last_name AS partner_last_name,
     partner_p.level AS partner_level,
-    partner_p.slug AS partner_slug
+    partner_p.slug AS partner_slug,
+    partner_p.rating AS partner_rating
 FROM registrations r
 JOIN users pu ON pu.id = r.player_id
 JOIN profiles pp ON pp.user_id = r.player_id
@@ -264,10 +266,12 @@ type ListOrganizerRegistrationsByTournamentRow struct {
 	PlayerLastName    string
 	PlayerLevel       string
 	PlayerSlug        string
+	PlayerRating      float64
 	PartnerFirstName  pgtype.Text
 	PartnerLastName   pgtype.Text
 	PartnerLevel      pgtype.Text
 	PartnerSlug       pgtype.Text
+	PartnerRating     pgtype.Float8
 }
 
 func (q *Queries) ListOrganizerRegistrationsByTournament(ctx context.Context, tournamentID pgtype.UUID) ([]ListOrganizerRegistrationsByTournamentRow, error) {
@@ -295,10 +299,12 @@ func (q *Queries) ListOrganizerRegistrationsByTournament(ctx context.Context, to
 			&i.PlayerLastName,
 			&i.PlayerLevel,
 			&i.PlayerSlug,
+			&i.PlayerRating,
 			&i.PartnerFirstName,
 			&i.PartnerLastName,
 			&i.PartnerLevel,
 			&i.PartnerSlug,
+			&i.PartnerRating,
 		); err != nil {
 			return nil, err
 		}
@@ -436,10 +442,12 @@ SELECT
     pu.last_name AS player_last_name,
     pp.level AS player_level,
     pp.slug AS player_slug,
+    pp.rating AS player_rating,
     partner_u.first_name AS partner_first_name,
     partner_u.last_name AS partner_last_name,
     partner_p.level AS partner_level,
-    partner_p.slug AS partner_slug
+    partner_p.slug AS partner_slug,
+    partner_p.rating AS partner_rating
 FROM registrations r
 JOIN users pu ON pu.id = r.player_id
 JOIN profiles pp ON pp.user_id = r.player_id
@@ -474,10 +482,12 @@ type ListRegistrationsByTournamentRow struct {
 	PlayerLastName    string
 	PlayerLevel       string
 	PlayerSlug        string
+	PlayerRating      float64
 	PartnerFirstName  pgtype.Text
 	PartnerLastName   pgtype.Text
 	PartnerLevel      pgtype.Text
 	PartnerSlug       pgtype.Text
+	PartnerRating     pgtype.Float8
 }
 
 func (q *Queries) ListRegistrationsByTournament(ctx context.Context, tournamentID pgtype.UUID) ([]ListRegistrationsByTournamentRow, error) {
@@ -505,10 +515,12 @@ func (q *Queries) ListRegistrationsByTournament(ctx context.Context, tournamentI
 			&i.PlayerLastName,
 			&i.PlayerLevel,
 			&i.PlayerSlug,
+			&i.PlayerRating,
 			&i.PartnerFirstName,
 			&i.PartnerLastName,
 			&i.PartnerLevel,
 			&i.PartnerSlug,
+			&i.PartnerRating,
 		); err != nil {
 			return nil, err
 		}

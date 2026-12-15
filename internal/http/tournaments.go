@@ -42,7 +42,8 @@ const (
 	tournamentStartMaxAhead   = 6 // months
 	tournamentMaxDurationDays = 60
 	tournamentMaxParticipants = 500
-	tournamentEntryFeeMax     = 100_000_000 // RUB
+	// Entry fee is per registration unit: one player (singles) or one pair (doubles/mixed).
+	tournamentEntryFeeMax = 100_000_000 // RUB
 )
 
 type tournamentWriteRequest struct {
