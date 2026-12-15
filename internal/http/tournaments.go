@@ -42,7 +42,7 @@ const (
 	tournamentStartMaxAhead   = 6 // months
 	tournamentMaxDurationDays = 60
 	tournamentMaxParticipants = 500
-	// Entry fee is per registration unit: one player (singles) or one pair (doubles/mixed).
+	// Entry fee is per person (per team for teams); a pair pays twice the stored fee.
 	tournamentEntryFeeMax = 100_000_000 // RUB
 )
 

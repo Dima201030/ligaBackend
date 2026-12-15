@@ -49,8 +49,8 @@ func parseRegistrationStatus(raw string) (sqlc.RegistrationStatus, bool) {
 
 // IsPairType reports whether the tournament type is doubles/mixed and needs a
 // partner or looking_for_partner. Team ties use a separate roster model.
-// Tournament entry_fee is per registration row: for pair types that is per pair,
-// not per person.
+// Tournament entry_fee is stored per person: a pair registration pays twice the
+// fee (per team for teams).
 func IsPairType(t sqlc.TournamentType) bool {
 	switch t {
 	case sqlc.TournamentTypeDoubles, sqlc.TournamentTypeMixed:
