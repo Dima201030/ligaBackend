@@ -131,6 +131,9 @@ func (s *Server) handleListPublicTournaments(w http.ResponseWriter, r *http.Requ
 		tj := withClubMeta(tournamentFromRow(row, regs), clubSlug, clubName)
 		tj.Winners = places[uuidString(row.ID)]
 		tj.Venue = publicVenue(tj.Venue)
+		counts := s.registrationCounts(r, row.ID)
+		tj.ConfirmedCount = &counts.confirmed
+		tj.WaitlistCount = &counts.waitlist
 		out = append(out, tj)
 	}
 	s.attachTournamentCreators(r.Context(), out)
@@ -162,6 +165,9 @@ func (s *Server) writePlatformPublicTournaments(
 		regs, _ := s.latestRegulations(r, row.ID)
 		tj := withClubMeta(tournamentFromRow(tour, regs), row.ClubSlug, row.ClubName)
 		tj.Venue = publicVenue(tj.Venue)
+		counts := s.registrationCounts(r, row.ID)
+		tj.ConfirmedCount = &counts.confirmed
+		tj.WaitlistCount = &counts.waitlist
 		out = append(out, tj)
 	}
 	s.attachTournamentCreators(r.Context(), out)
@@ -361,6 +367,9 @@ func (s *Server) handleGetPublicTournament(w http.ResponseWriter, r *http.Reques
 	tj := s.withTournamentCreator(r.Context(), withClubMeta(tournamentFromRow(tour, regsText), clubSlug, clubName))
 	tj.Venue = publicVenue(tj.Venue)
 	tj.Winners, _ = s.listTournamentPlaces(r.Context(), tour.ClubID, tour.ID)
+	counts := s.registrationCounts(r, tour.ID)
+	tj.ConfirmedCount = &counts.confirmed
+	tj.WaitlistCount = &counts.waitlist
 	images, err := s.listTournamentImages(r, tour.ClubID, tour.ID)
 	if err != nil {
 		images = []tournamentImageJSON{}
@@ -1691,6 +1700,9 @@ type regCounts struct {
 	waitlist  int32
 }
 
+// registrationCounts returns occupying seats (pending+confirmed registration rows)
+// and waitlist size. One registration row is one seat: a player for singles, a pair
+// for doubles/mixed (CountOccupyingRegistrations semantics).
 func (s *Server) registrationCounts(r *http.Request, tournamentID pgtype.UUID) regCounts {
 	rows, err := s.store.Queries.ListRegistrationsByTournament(r.Context(), tournamentID)
 	if err != nil {
