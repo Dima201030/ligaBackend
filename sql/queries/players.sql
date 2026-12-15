@@ -99,6 +99,7 @@ SET gender = COALESCE(sqlc.narg(gender), gender),
     avatar_url = COALESCE(sqlc.narg(avatar_url), avatar_url),
     player_status = COALESCE(sqlc.narg(player_status), player_status),
     level = COALESCE(sqlc.narg(level), level),
+    birth_date = COALESCE(sqlc.narg(birth_date), birth_date),
     updated_at = now()
 WHERE user_id = sqlc.arg(user_id)
 RETURNING *;

@@ -1063,8 +1063,9 @@ SET gender = COALESCE($1, gender),
     avatar_url = COALESCE($4, avatar_url),
     player_status = COALESCE($5, player_status),
     level = COALESCE($6, level),
+    birth_date = COALESCE($7, birth_date),
     updated_at = now()
-WHERE user_id = $7
+WHERE user_id = $8
 RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
@@ -1075,6 +1076,7 @@ type UpdateProfilePublicParams struct {
 	AvatarUrl    pgtype.Text
 	PlayerStatus pgtype.Text
 	Level        pgtype.Text
+	BirthDate    pgtype.Date
 	UserID       pgtype.UUID
 }
 
@@ -1086,6 +1088,7 @@ func (q *Queries) UpdateProfilePublic(ctx context.Context, arg UpdateProfilePubl
 		arg.AvatarUrl,
 		arg.PlayerStatus,
 		arg.Level,
+		arg.BirthDate,
 		arg.UserID,
 	)
 	var i Profile

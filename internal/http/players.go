@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Dima201030/ligaBackend/internal/auth"
 	"github.com/Dima201030/ligaBackend/internal/db/sqlc"
+	"github.com/Dima201030/ligaBackend/internal/limits"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -115,6 +117,7 @@ type updatePlayerRequest struct {
 	Bio          *string `json:"bio"`
 	AvatarURL    *string `json:"avatar_url"`
 	PlayerStatus *string `json:"player_status"`
+	BirthDate    *string `json:"birth_date"`
 }
 
 func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Request) {
@@ -168,6 +171,24 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+	var birthDate pgtype.Date
+	if req.BirthDate != nil {
+		bd := strings.TrimSpace(*req.BirthDate)
+		if bd != "" {
+			t, err := time.Parse("2006-01-02", bd)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "validation", "Дата рождения: YYYY-MM-DD")
+				return
+			}
+			if msg := limits.ValidateAge(t, time.Now().UTC()); msg != "" {
+				writeError(w, http.StatusBadRequest, "validation", msg)
+				return
+			}
+			birthDate = pgtype.Date{Time: t, Valid: true}
+		} else {
+			birthDate = pgtype.Date{}
+		}
+	}
 
 	if _, err := s.loadClubProfile(r, id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -210,6 +231,7 @@ func (s *Server) handleUpdateOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 		Bio:          optionalTextPtr(req.Bio),
 		AvatarUrl:    optionalTextPtr(req.AvatarURL),
 		PlayerStatus: optionalTextPtr(req.PlayerStatus),
+		BirthDate:    birthDate,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
