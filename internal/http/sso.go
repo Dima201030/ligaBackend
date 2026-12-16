@@ -101,7 +101,8 @@ func (s *Server) handleSSOConsume(w http.ResponseWriter, r *http.Request) {
 }
 
 func sanitizeSSONext(raw string) string {
-	fallback := "/mp-7f3a9c2e5b8d4106/tournaments"
+	// Club site is rooted at tournaments.pairly.space (no /mp-… basePath).
+	fallback := "/"
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return fallback
@@ -113,7 +114,7 @@ func sanitizeSSONext(raw string) string {
 	if !strings.HasPrefix(u.Path, "/") {
 		return fallback
 	}
-	// Block API and absolute escapes; allow club basePath or /tournaments.
+	// Block API and absolute escapes; allow relative club paths.
 	if strings.Contains(u.Path, "/api/") {
 		return fallback
 	}

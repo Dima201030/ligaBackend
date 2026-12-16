@@ -68,7 +68,7 @@ func TestEmailAllowsTournamentRegistration(t *testing.T) {
 
 func TestSanitizeSSONext(t *testing.T) {
 	t.Parallel()
-	fallback := "/mp-7f3a9c2e5b8d4106/tournaments"
+	fallback := "/"
 	cases := []struct {
 		in   string
 		want string
@@ -80,6 +80,7 @@ func TestSanitizeSSONext(t *testing.T) {
 		{"/mp-7f3a9c2e5b8d4106/tournaments", "/mp-7f3a9c2e5b8d4106/tournaments"},
 		{"/mp-7f3a9c2e5b8d4106/tournaments/foo", "/mp-7f3a9c2e5b8d4106/tournaments/foo"},
 		{"/tournaments", "/tournaments"},
+		{"/cabinet?tab=1", "/cabinet?tab=1"},
 	}
 	for _, tc := range cases {
 		if got := sanitizeSSONext(tc.in); got != tc.want {
