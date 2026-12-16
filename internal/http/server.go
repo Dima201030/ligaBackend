@@ -77,6 +77,8 @@ func NewWithOptions(opts Options) *Server {
 	s.router.Route("/api/auth", func(r chi.Router) {
 		r.Post("/register", s.handleRegister)
 		r.Post("/login", s.handleLogin)
+		// MP-182 IdP=A: pairly.space login — session for approved + pending.
+		r.Post("/pairly-login", s.handlePairlyLogin)
 		r.Post("/logout", s.handleLogout)
 		r.Get("/confirm-email", s.handleConfirmEmail)
 		r.Post("/confirm-email", s.handleConfirmEmail)
@@ -87,6 +89,8 @@ func NewWithOptions(opts Options) *Server {
 		r.With(s.requireAuth).Post("/sso/issue", s.handleSSOIssue)
 		r.Get("/sso/consume", s.handleSSOConsume)
 		r.With(s.requireAuth).Get("/me", s.handleMe)
+		r.With(s.requireAuth).Get("/me/identity-links", s.handleListMyIdentityLinks)
+		r.With(s.requireAuth).Post("/me/identity-links", s.handleLinkMyIdentity)
 		r.With(s.requireAuth, s.requireApproved).Patch("/me", s.handleUpdateMe)
 		r.With(s.requireAuth, s.requireApproved).Get("/me/notifications", s.handleGetMyNotifications)
 		r.With(s.requireAuth, s.requireApproved).Patch("/me/notifications", s.handleUpdateMyNotifications)
@@ -180,6 +184,9 @@ func NewWithOptions(opts Options) *Server {
 		r.Delete("/players/{id}", s.handleDeleteOrganizerPlayer)
 		r.Post("/players/{id}/verify", s.handleConfirmPlayerVerification)
 		r.Post("/players/{id}/merge", s.handleMergePlaceholderPlayer)
+		// MP-182: email-first identity lookup / link (Firebase → Postgres).
+		r.Post("/identity/by-email", s.handleOrganizerIdentityByEmail)
+		r.Post("/identity/link", s.handleOrganizerLinkIdentity)
 		r.Post("/files", s.handleUploadFile)
 		r.Post("/tournaments/{id}/cover", s.handleAttachTournamentCover)
 		r.Delete("/tournaments/{id}/cover", s.handleClearTournamentCover)
