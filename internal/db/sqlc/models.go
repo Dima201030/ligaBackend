@@ -899,6 +899,26 @@ type File struct {
 	DeletedAt    pgtype.Timestamptz
 }
 
+type IdentityMergeConflict struct {
+	ID                pgtype.UUID
+	Status            string
+	Reason            string
+	Email             pgtype.Text
+	Provider          string
+	ProviderUid       string
+	ProposedFirstName string
+	ProposedLastName  string
+	ProposedPhone     pgtype.Text
+	CandidateUserID   pgtype.UUID
+	Note              string
+	CreatedBy         pgtype.UUID
+	ResolvedBy        pgtype.UUID
+	ResolvedAt        pgtype.Timestamptz
+	ResolutionNote    string
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type Match struct {
 	ID               pgtype.UUID
 	TournamentID     pgtype.UUID

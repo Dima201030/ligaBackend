@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -26,6 +27,75 @@ type identityLinkRequest struct {
 	Provider    string `json:"provider"`
 	ProviderUID string `json:"provider_uid"`
 	Email       string `json:"email"`
+	FirstName   string `json:"first_name"`
+	LastName    string `json:"last_name"`
+	Phone       string `json:"phone"` // hint / audit only — never used for automerge
+	Force       bool   `json:"force"` // organizer override of ФИО mismatch
+	Note        string `json:"note"`
+}
+
+var (
+	errIdentityProviderUIDTaken   = errors.New("provider_uid_taken")
+	errIdentityProviderLinked     = errors.New("provider_already_linked")
+	errIdentityLinkConflict       = errors.New("link_conflict")
+)
+
+// createIdentityLinkForUser attaches provider_uid to user_id (email-first audit field).
+// Idempotent when the same user already holds the link. Firebase UID is audit/migration only.
+func (s *Server) createIdentityLinkForUser(
+	ctx context.Context,
+	userID pgtype.UUID,
+	provider, providerUID, emailAtLink string,
+) (sqlc.UserIdentityLink, bool, error) {
+	if existing, err := s.store.Queries.GetIdentityLinkByProviderUID(ctx, sqlc.GetIdentityLinkByProviderUIDParams{
+		Provider:    provider,
+		ProviderUid: providerUID,
+	}); err == nil {
+		if existing.UserID != userID {
+			return sqlc.UserIdentityLink{}, false, errIdentityProviderUIDTaken
+		}
+		return existing, false, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.UserIdentityLink{}, false, err
+	}
+
+	if other, err := s.store.Queries.GetIdentityLinkByUserProvider(ctx, sqlc.GetIdentityLinkByUserProviderParams{
+		UserID:   userID,
+		Provider: provider,
+	}); err == nil {
+		_ = other
+		return sqlc.UserIdentityLink{}, false, errIdentityProviderLinked
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.UserIdentityLink{}, false, err
+	}
+
+	link, err := s.store.Queries.CreateIdentityLink(ctx, sqlc.CreateIdentityLinkParams{
+		UserID:      userID,
+		Provider:    provider,
+		ProviderUid: providerUID,
+		EmailAtLink: textEmail(emailAtLink),
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return sqlc.UserIdentityLink{}, false, errIdentityLinkConflict
+		}
+		return sqlc.UserIdentityLink{}, false, err
+	}
+	return link, true, nil
+}
+
+func writeIdentityLinkError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errIdentityProviderUIDTaken):
+		writeError(w, http.StatusConflict, "provider_uid_taken", "Внешний UID уже связан с другим аккаунтом")
+	case errors.Is(err, errIdentityProviderLinked):
+		writeError(w, http.StatusConflict, "provider_already_linked", "У пользователя уже есть связь с этим провайдером")
+	case errors.Is(err, errIdentityLinkConflict):
+		writeError(w, http.StatusConflict, "link_conflict", "Связь уже существует")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать связь")
+	}
 }
 
 type pairlyLoginRequest struct {
@@ -322,7 +392,10 @@ func (s *Server) handleOrganizerIdentityByEmail(w http.ResponseWriter, r *http.R
 }
 
 // handleOrganizerLinkIdentity email-first merge: attach provider_uid to user found by email.
-// POST /api/organizer/identity/link { provider, provider_uid, email }
+// POST /api/organizer/identity/link { provider, provider_uid, email, first_name?, last_name?, force? }
+// Phone in the body is audit/hint only — never selects the target user.
+// If proposed ФИО is present and does not match the Postgres user, enqueue a conflict
+// instead of linking (unless force=true).
 func (s *Server) handleOrganizerLinkIdentity(w http.ResponseWriter, r *http.Request) {
 	var req identityLinkRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -360,53 +433,68 @@ func (s *Server) handleOrganizerLinkIdentity(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if existing, err := s.store.Queries.GetIdentityLinkByProviderUID(ctx, sqlc.GetIdentityLinkByProviderUIDParams{
-		Provider:    provider,
-		ProviderUid: providerUID,
-	}); err == nil {
-		if existing.UserID != user.ID {
-			writeError(w, http.StatusConflict, "provider_uid_taken", "Внешний UID уже связан с другим аккаунтом")
+	proposedFirst := strings.TrimSpace(req.FirstName)
+	proposedLast := strings.TrimSpace(req.LastName)
+	// Both parts required for ФИО gate; partial names do not block email-first link.
+	hasProposedFIO := proposedFirst != "" && proposedLast != ""
+	if hasProposedFIO && !req.Force && !namesEqualFold(proposedFirst, proposedLast, user.FirstName, user.LastName) {
+		conflict, created, cerr := s.enqueueIdentityMergeConflict(
+			r,
+			identityReasonFIOMismatch,
+			email,
+			provider,
+			providerUID,
+			proposedFirst,
+			proposedLast,
+			req.Phone,
+			req.Note,
+			user.ID,
+		)
+		if cerr != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось поставить конфликт в очередь")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"link": identityLinkFromRow(existing), "created": false})
-		return
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить связь")
+		if created {
+			s.insertAudit(r, "identity.conflict_enqueue", "identity_merge_conflict", uuidString(conflict.ID), map[string]any{
+				"reason":       identityReasonFIOMismatch,
+				"provider":     provider,
+				"provider_uid": providerUID,
+				"email":        email,
+			})
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"code":      "fio_mismatch",
+			"message":   "ФИО не совпадает с аккаунтом по email — конфликт добавлен в очередь",
+			"conflict":  identityMergeConflictFromRow(conflict),
+			"created":   created,
+			"candidate": map[string]any{
+				"id":         uuidString(user.ID),
+				"first_name": user.FirstName,
+				"last_name":  user.LastName,
+				"email":      email,
+			},
+		})
 		return
 	}
 
-	if other, err := s.store.Queries.GetIdentityLinkByUserProvider(ctx, sqlc.GetIdentityLinkByUserProviderParams{
-		UserID:   user.ID,
-		Provider: provider,
-	}); err == nil {
-		writeError(w, http.StatusConflict, "provider_already_linked", "У пользователя уже есть связь "+other.ProviderUid)
-		return
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить связь")
-		return
-	}
-
-	link, err := s.store.Queries.CreateIdentityLink(ctx, sqlc.CreateIdentityLinkParams{
-		UserID:      user.ID,
-		Provider:    provider,
-		ProviderUid: providerUID,
-		EmailAtLink: textEmail(email),
-	})
+	link, created, err := s.createIdentityLinkForUser(ctx, user.ID, provider, providerUID, email)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			writeError(w, http.StatusConflict, "link_conflict", "Связь уже существует")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать связь")
+		writeIdentityLinkError(w, err)
 		return
 	}
 
-	s.insertAudit(r, "identity.link_organizer", "user", uuidString(user.ID), map[string]any{
-		"provider":     provider,
-		"provider_uid": providerUID,
-		"email":        email,
-	})
+	if created {
+		s.insertAudit(r, "identity.link_organizer", "user", uuidString(user.ID), map[string]any{
+			"provider":     provider,
+			"provider_uid": providerUID,
+			"email":        email,
+			"force":        req.Force,
+		})
+	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{"link": identityLinkFromRow(link), "created": true})
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, map[string]any{"link": identityLinkFromRow(link), "created": created})
 }

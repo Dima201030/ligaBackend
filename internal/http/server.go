@@ -184,9 +184,14 @@ func NewWithOptions(opts Options) *Server {
 		r.Delete("/players/{id}", s.handleDeleteOrganizerPlayer)
 		r.Post("/players/{id}/verify", s.handleConfirmPlayerVerification)
 		r.Post("/players/{id}/merge", s.handleMergePlaceholderPlayer)
-		// MP-182: email-first identity lookup / link (Firebase → Postgres).
+		// MP-182/MP-188: email-first identity lookup / link + ФИО conflict queue.
+		// Firebase UID in links is audit/migration only; phone is hint-only (no automerge).
 		r.Post("/identity/by-email", s.handleOrganizerIdentityByEmail)
 		r.Post("/identity/link", s.handleOrganizerLinkIdentity)
+		r.Post("/identity/phone-hint", s.handleOrganizerIdentityPhoneHint)
+		r.Get("/identity/conflicts", s.handleListIdentityMergeConflicts)
+		r.Post("/identity/conflicts", s.handleEnqueueIdentityMergeConflict)
+		r.Post("/identity/conflicts/{id}/resolve", s.handleResolveIdentityMergeConflict)
 		r.Post("/files", s.handleUploadFile)
 		r.Post("/tournaments/{id}/cover", s.handleAttachTournamentCover)
 		r.Delete("/tournaments/{id}/cover", s.handleClearTournamentCover)
