@@ -1196,6 +1196,15 @@ type UserConsent struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type UserIdentityLink struct {
+	ID          pgtype.UUID
+	UserID      pgtype.UUID
+	Provider    string
+	ProviderUid string
+	EmailAtLink pgtype.Text
+	LinkedAt    pgtype.Timestamptz
+}
+
 type VerificationToken struct {
 	ID        pgtype.UUID
 	UserID    pgtype.UUID
