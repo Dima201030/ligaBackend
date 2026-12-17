@@ -101,7 +101,7 @@ func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /api/organizer/players/{id} — owner erases a player account everywhere.
 func (s *Server) handleDeleteOrganizerPlayer(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.requireClubOwnerRole(r); s.writeOwnerRoleError(w, err) {
+	if err := s.requireSuperadminRole(r); s.writeSuperRoleError(w, err) {
 		return
 	}
 	id, err := parseUUID(chi.URLParam(r, "id"))

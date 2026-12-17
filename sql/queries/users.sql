@@ -101,6 +101,14 @@ WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
           email_verified_at, created_at, updated_at;
 
+-- name: UpdateUserRole :one
+UPDATE users
+SET role = $2,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, email, password_hash, first_name, last_name, role, status,
+          email_verified_at, created_at, updated_at;
+
 -- name: CreatePlaceholderUser :one
 -- Organizer-created player without email/login; claim later via manual merge.
 INSERT INTO users (

@@ -62,11 +62,12 @@ func TestClubMembersInviteListAndPatch(t *testing.T) {
 		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM clubs WHERE id=$1`, club.ID)
 	})
 
-	owner := createMemberUser(t, store, "owner-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOrganizer)
+	owner := createMemberUser(t, store, "owner-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOwner)
+	super := createMemberUser(t, store, "super-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleSuperadmin)
 	player := createMemberUser(t, store, "player-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
 	t.Cleanup(func() {
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2`, owner.ID, player.ID)
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2`, owner.ID, player.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2 OR user_id=$3`, owner.ID, player.ID, super.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2 OR id=$3`, owner.ID, player.ID, super.ID)
 	})
 
 	if _, err := store.Queries.CreateClubMembership(ctx, sqlc.CreateClubMembershipParams{
@@ -154,11 +155,24 @@ func TestClubMembersInviteListAndPatch(t *testing.T) {
 		t.Fatalf("tournament organizer members want 403, got %d %s", forbidRec.Code, forbidRec.Body.String())
 	}
 
-	// DELETE active player → left
+	// Admin cannot wipe (superadmin only)
+	adminDelForbid := httptest.NewRequest(http.MethodDelete, "/api/organizer/members/"+memberID, nil)
+	adminDelForbid.Header.Set("X-Club-Slug", clubSlug)
+	adminDelForbid = adminDelForbid.WithContext(auth.SetUser(adminDelForbid.Context(), &auth.SessionUser{
+		ID: owner.ID, Email: ownerEmail, Role: owner.Role, Status: owner.Status,
+	}))
+	adminDelForbidRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(adminDelForbidRec, adminDelForbid)
+	if adminDelForbidRec.Code != http.StatusForbidden {
+		t.Fatalf("admin wipe want 403, got %d %s", adminDelForbidRec.Code, adminDelForbidRec.Body.String())
+	}
+
+	// DELETE active player → left (superadmin wipe)
+	superEmail := emailString(super.Email)
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/organizer/members/"+memberID, nil)
 	delReq.Header.Set("X-Club-Slug", clubSlug)
 	delReq = delReq.WithContext(auth.SetUser(delReq.Context(), &auth.SessionUser{
-		ID: owner.ID, Email: ownerEmail, Role: owner.Role, Status: owner.Status,
+		ID: super.ID, Email: superEmail, Role: super.Role, Status: super.Status,
 	}))
 	delRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(delRec, delReq)
@@ -283,11 +297,11 @@ func TestClubMembersInviteListAndPatch(t *testing.T) {
 		t.Fatalf("organizer delete owner want 403, got %d %s", orgDelRec.Code, orgDelRec.Body.String())
 	}
 
-	// last active owner cannot be deleted
+	// last active owner cannot be wiped even by superadmin
 	lastDelReq := httptest.NewRequest(http.MethodDelete, "/api/organizer/members/"+ownerMembershipID, nil)
 	lastDelReq.Header.Set("X-Club-Slug", clubSlug)
 	lastDelReq = lastDelReq.WithContext(auth.SetUser(lastDelReq.Context(), &auth.SessionUser{
-		ID: owner.ID, Email: ownerEmail, Role: owner.Role, Status: owner.Status,
+		ID: super.ID, Email: superEmail, Role: super.Role, Status: super.Status,
 	}))
 	lastDelRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(lastDelRec, lastDelReq)
@@ -295,8 +309,8 @@ func TestClubMembersInviteListAndPatch(t *testing.T) {
 		t.Fatalf("last owner delete want 409, got %d %s", lastDelRec.Code, lastDelRec.Body.String())
 	}
 
-	// second owner can remove the first
-	owner2 := createMemberUser(t, store, "owner2-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOrganizer)
+	// second club owner + superadmin can wipe the first
+	owner2 := createMemberUser(t, store, "owner2-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOwner)
 	t.Cleanup(func() {
 		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1`, owner2.ID)
 		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1`, owner2.ID)
@@ -309,7 +323,7 @@ func TestClubMembersInviteListAndPatch(t *testing.T) {
 	okDelReq := httptest.NewRequest(http.MethodDelete, "/api/organizer/members/"+ownerMembershipID, nil)
 	okDelReq.Header.Set("X-Club-Slug", clubSlug)
 	okDelReq = okDelReq.WithContext(auth.SetUser(okDelReq.Context(), &auth.SessionUser{
-		ID: owner2.ID, Email: emailString(owner2.Email), Role: owner2.Role, Status: owner2.Status,
+		ID: super.ID, Email: superEmail, Role: super.Role, Status: super.Status,
 	}))
 	okDelRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(okDelRec, okDelReq)

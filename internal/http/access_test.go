@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -19,12 +20,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func TestTournamentOrganizerScopedAccess(t *testing.T) {
+func TestCanAssignPlatformRole(t *testing.T) {
+	if !canAssignPlatformRole(sqlc.UserRoleOwner, sqlc.UserRolePlayer, sqlc.UserRoleOrganizer) {
+		t.Fatal("admin may assign platform organizer")
+	}
+	if !canAssignPlatformRole(sqlc.UserRoleOwner, sqlc.UserRoleOrganizer, sqlc.UserRoleOwner) {
+		t.Fatal("admin may assign admin")
+	}
+	if canAssignPlatformRole(sqlc.UserRoleOwner, sqlc.UserRolePlayer, sqlc.UserRoleSuperadmin) {
+		t.Fatal("admin must not assign superadmin")
+	}
+	if canAssignPlatformRole(sqlc.UserRoleOwner, sqlc.UserRoleSuperadmin, sqlc.UserRoleOrganizer) {
+		t.Fatal("admin must not touch superadmin")
+	}
+	if !canAssignPlatformRole(sqlc.UserRoleSuperadmin, sqlc.UserRoleOwner, sqlc.UserRoleSuperadmin) {
+		t.Fatal("superadmin may assign superadmin")
+	}
+	if canAssignPlatformRole(sqlc.UserRoleOrganizer, sqlc.UserRolePlayer, sqlc.UserRoleOrganizer) {
+		t.Fatal("platform organizer must not assign platform roles")
+	}
+}
+
+func TestActorOrganizerAccessHelpers(t *testing.T) {
+	if organizerAccessTournament != "tournament" || organizerAccessClub != "club" {
+		t.Fatal("access constants")
+	}
+	if organizerAccessAdmin != "admin" || organizerAccessSuper != "super" {
+		t.Fatal("admin/super constants")
+	}
+}
+
+func TestRoleMatrixAccess(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		t.Skip("DATABASE_URL not set")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	store, err := db.Connect(ctx, url)
 	if err != nil {
@@ -33,10 +64,21 @@ func TestTournamentOrganizerScopedAccess(t *testing.T) {
 	t.Cleanup(store.Close)
 
 	suffix := time.Now().UnixNano()
-	clubSlug := "acc-" + itoaMem(suffix)
+	clubSlug := "mtx-" + itoaMem(suffix)
 	club, err := store.Queries.CreateClub(ctx, sqlc.CreateClubParams{
 		Slug:     clubSlug,
-		Name:     "Access Club",
+		Name:     "Matrix Club",
+		City:     "Test",
+		Status:   sqlc.ClubStatusActive,
+		Settings: []byte(`{"timezone":"Europe/Moscow"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSlug := "mtx2-" + itoaMem(suffix)
+	other, err := store.Queries.CreateClub(ctx, sqlc.CreateClubParams{
+		Slug:     otherSlug,
+		Name:     "Other Club",
 		City:     "Test",
 		Status:   sqlc.ClubStatusActive,
 		Settings: []byte(`{"timezone":"Europe/Moscow"}`),
@@ -45,126 +87,131 @@ func TestTournamentOrganizerScopedAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM club_memberships WHERE club_id=$1`, club.ID)
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM clubs WHERE id=$1`, club.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM club_memberships WHERE club_id=$1 OR club_id=$2`, club.ID, other.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM clubs WHERE id=$1 OR id=$2`, club.ID, other.ID)
 	})
 
-	owner := createAccessUser(t, store, "acc-owner-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
-	org := createAccessUser(t, store, "acc-org-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
-	player := createAccessUser(t, store, "acc-player-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
+	clubOrg := createAccessUser(t, store, "mtx-cluborg-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
+	platOrg := createAccessUser(t, store, "mtx-platorg-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOrganizer)
+	admin := createAccessUser(t, store, "mtx-admin-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOwner)
+	super := createAccessUser(t, store, "mtx-super-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleSuperadmin)
 	t.Cleanup(func() {
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2 OR user_id=$3`, owner.ID, org.ID, player.ID)
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2 OR id=$3`, owner.ID, org.ID, player.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2 OR user_id=$3 OR user_id=$4`, clubOrg.ID, platOrg.ID, admin.ID, super.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2 OR id=$3 OR id=$4`, clubOrg.ID, platOrg.ID, admin.ID, super.ID)
 	})
 
 	if _, err := store.Queries.CreateClubMembership(ctx, sqlc.CreateClubMembershipParams{
-		ClubID: club.ID, UserID: owner.ID, Role: sqlc.ClubMemberRoleOwner, Status: sqlc.ClubMemberStatusActive,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Queries.CreateClubMembership(ctx, sqlc.CreateClubMembershipParams{
-		ClubID: club.ID, UserID: org.ID, Role: sqlc.ClubMemberRoleOrganizer, Status: sqlc.ClubMemberStatusActive,
+		ClubID: club.ID, UserID: clubOrg.ID, Role: sqlc.ClubMemberRoleOrganizer, Status: sqlc.ClubMemberStatusActive,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	srv := NewWithOptions(Options{Store: store, Cfg: config.Config{AppEnv: "test", DefaultClubSlug: clubSlug}})
 
-	// plain player cannot open organizer tournaments
-	playerReq := httptest.NewRequest(http.MethodGet, "/api/organizer/tournaments", nil)
-	playerReq.Header.Set("X-Club-Slug", clubSlug)
-	playerReq = playerReq.WithContext(auth.SetUser(playerReq.Context(), &auth.SessionUser{
-		ID: player.ID, Email: emailString(player.Email), Role: player.Role, Status: player.Status,
-	}))
-	playerRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(playerRec, playerReq)
-	if playerRec.Code != http.StatusForbidden {
-		t.Fatalf("player tournaments want 403, got %d %s", playerRec.Code, playerRec.Body.String())
+	as := func(u sqlc.User, method, path string, body []byte) *httptest.ResponseRecorder {
+		var req *http.Request
+		if body != nil {
+			req = httptest.NewRequest(method, path, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req = httptest.NewRequest(method, path, nil)
+		}
+		req.Header.Set("X-Club-Slug", clubSlug)
+		req = req.WithContext(auth.SetUser(req.Context(), &auth.SessionUser{
+			ID: u.ID, Email: emailString(u.Email), Role: u.Role, Status: u.Status,
+		}))
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
 	}
 
-	// tournament organizer can list tournaments
-	orgTournReq := httptest.NewRequest(http.MethodGet, "/api/organizer/tournaments", nil)
-	orgTournReq.Header.Set("X-Club-Slug", clubSlug)
-	orgTournReq = orgTournReq.WithContext(auth.SetUser(orgTournReq.Context(), &auth.SessionUser{
-		ID: org.ID, Email: emailString(org.Email), Role: org.Role, Status: org.Status,
-	}))
-	orgTournRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(orgTournRec, orgTournReq)
-	if orgTournRec.Code != http.StatusOK {
-		t.Fatalf("org tournaments want 200, got %d %s", orgTournRec.Code, orgTournRec.Body.String())
+	meAccess := func(u sqlc.User) string {
+		rec := as(u, http.MethodGet, "/api/auth/me", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("me %s: %d %s", u.Role, rec.Code, rec.Body.String())
+		}
+		var me map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+			t.Fatal(err)
+		}
+		access, _ := me["organizer_access"].(string)
+		return access
 	}
 
-	// tournament organizer cannot list members
-	orgMemReq := httptest.NewRequest(http.MethodGet, "/api/organizer/members", nil)
-	orgMemReq.Header.Set("X-Club-Slug", clubSlug)
-	orgMemReq = orgMemReq.WithContext(auth.SetUser(orgMemReq.Context(), &auth.SessionUser{
-		ID: org.ID, Email: emailString(org.Email), Role: org.Role, Status: org.Status,
-	}))
-	orgMemRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(orgMemRec, orgMemReq)
-	if orgMemRec.Code != http.StatusForbidden {
-		t.Fatalf("org members want 403, got %d %s", orgMemRec.Code, orgMemRec.Body.String())
+	if got := meAccess(clubOrg); got != organizerAccessClub {
+		t.Fatalf("club org access=%s want club", got)
+	}
+	if got := meAccess(platOrg); got != organizerAccessTournament {
+		t.Fatalf("platform org access=%s want tournament", got)
+	}
+	if got := meAccess(admin); got != organizerAccessAdmin {
+		t.Fatalf("admin access=%s want admin", got)
+	}
+	if got := meAccess(super); got != organizerAccessSuper {
+		t.Fatalf("super access=%s want super", got)
 	}
 
-	// club owner can list members
-	ownerMemReq := httptest.NewRequest(http.MethodGet, "/api/organizer/members", nil)
-	ownerMemReq.Header.Set("X-Club-Slug", clubSlug)
-	ownerMemReq = ownerMemReq.WithContext(auth.SetUser(ownerMemReq.Context(), &auth.SessionUser{
-		ID: owner.ID, Email: emailString(owner.Email), Role: owner.Role, Status: owner.Status,
-	}))
-	ownerMemRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(ownerMemRec, ownerMemReq)
-	if ownerMemRec.Code != http.StatusOK {
-		t.Fatalf("owner members want 200, got %d %s", ownerMemRec.Code, ownerMemRec.Body.String())
+	// Club org: content OK, people forbidden, analytics forbidden
+	if rec := as(clubOrg, http.MethodGet, "/api/organizer/courts", nil); rec.Code != http.StatusOK {
+		t.Fatalf("club org courts want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := as(clubOrg, http.MethodGet, "/api/organizer/members", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("club org members want 403, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := as(clubOrg, http.MethodGet, "/api/organizer/analytics/summary", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("club org analytics want 403, got %d", rec.Code)
 	}
 
-	// /me exposes club_role + organizer_access for tournament organizer
-	meReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-	meReq.Header.Set("X-Club-Slug", clubSlug)
-	meReq = meReq.WithContext(auth.SetUser(meReq.Context(), &auth.SessionUser{
-		ID: org.ID, Email: emailString(org.Email), Role: org.Role, Status: org.Status,
-	}))
-	meRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(meRec, meReq)
-	if meRec.Code != http.StatusOK {
-		t.Fatalf("me want 200, got %d %s", meRec.Code, meRec.Body.String())
+	// Platform org: tournaments OK, content forbidden, people forbidden
+	if rec := as(platOrg, http.MethodGet, "/api/organizer/tournaments", nil); rec.Code != http.StatusOK {
+		t.Fatalf("plat org tournaments want 200, got %d %s", rec.Code, rec.Body.String())
 	}
-	var me map[string]any
-	if err := json.Unmarshal(meRec.Body.Bytes(), &me); err != nil {
+	if rec := as(platOrg, http.MethodGet, "/api/organizer/courts", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("plat org courts want 403, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := as(platOrg, http.MethodGet, "/api/organizer/members", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("plat org members want 403, got %d", rec.Code)
+	}
+
+	// Admin: people OK, analytics forbidden
+	if rec := as(admin, http.MethodGet, "/api/organizer/members", nil); rec.Code != http.StatusOK {
+		t.Fatalf("admin members want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := as(admin, http.MethodGet, "/api/organizer/analytics/summary", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("admin analytics want 403, got %d", rec.Code)
+	}
+
+	// Super: analytics OK
+	if rec := as(super, http.MethodGet, "/api/organizer/analytics/summary", nil); rec.Code != http.StatusOK {
+		t.Fatalf("super analytics want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Club org cannot publish to other club
+	ok, err := srv.canPublishTournamentToClub(
+		httptest.NewRequest(http.MethodPost, "/", nil).WithContext(auth.SetUser(context.Background(), &auth.SessionUser{
+			ID: clubOrg.ID, Email: emailString(clubOrg.Email), Role: clubOrg.Role, Status: clubOrg.Status,
+		})),
+		other.ID,
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if me["club_role"] != "organizer" {
-		t.Fatalf("club_role=%v", me["club_role"])
-	}
-	if me["organizer_access"] != organizerAccessTournament {
-		t.Fatalf("organizer_access=%v", me["organizer_access"])
+	if ok {
+		t.Fatal("club org must not publish to foreign club")
 	}
 
-	ownerMeReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-	ownerMeReq.Header.Set("X-Club-Slug", clubSlug)
-	ownerMeReq = ownerMeReq.WithContext(auth.SetUser(ownerMeReq.Context(), &auth.SessionUser{
-		ID: owner.ID, Email: emailString(owner.Email), Role: owner.Role, Status: owner.Status,
-	}))
-	ownerMeRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(ownerMeRec, ownerMeReq)
-	if ownerMeRec.Code != http.StatusOK {
-		t.Fatalf("owner me want 200, got %d", ownerMeRec.Code)
-	}
-	var ownerMe map[string]any
-	if err := json.Unmarshal(ownerMeRec.Body.Bytes(), &ownerMe); err != nil {
+	// Platform org can publish to other club
+	ok, err = srv.canPublishTournamentToClub(
+		httptest.NewRequest(http.MethodPost, "/", nil).WithContext(auth.SetUser(context.Background(), &auth.SessionUser{
+			ID: platOrg.ID, Email: emailString(platOrg.Email), Role: platOrg.Role, Status: platOrg.Status,
+		})),
+		other.ID,
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if ownerMe["club_role"] != "owner" || ownerMe["organizer_access"] != organizerAccessFull {
-		t.Fatalf("owner me=%v", ownerMe)
-	}
-}
-
-func TestActorOrganizerAccessHelpers(t *testing.T) {
-	if clubRoleRank(sqlc.ClubMemberRoleOrganizer) < clubRoleRank(sqlc.ClubMemberRoleOrganizer) {
-		t.Fatal("rank identity")
-	}
-	if organizerAccessTournament != "tournament" || organizerAccessFull != "full" {
-		t.Fatal("access constants")
+	if !ok {
+		t.Fatal("platform org must publish anywhere")
 	}
 }
 

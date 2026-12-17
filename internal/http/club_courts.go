@@ -77,7 +77,7 @@ func (s *Server) handleListPublicClubCourts(w http.ResponseWriter, r *http.Reque
 
 // GET /api/organizer/courts — courts of the current tenant club (owner).
 func (s *Server) handleListOrganizerCourts(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.requireClubOwnerRole(r); s.writeOwnerRoleError(w, err) {
+	if _, err := s.requireClubContentRole(r); s.writeClubContentRoleError(w, err) {
 		return
 	}
 	rows, err := s.store.Queries.ListClubCourts(r.Context(), s.currentClubID(r))
@@ -96,7 +96,7 @@ type courtWriteRequest struct {
 
 // POST /api/organizer/courts
 func (s *Server) handleCreateOrganizerCourt(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.requireClubOwnerRole(r); s.writeOwnerRoleError(w, err) {
+	if _, err := s.requireClubContentRole(r); s.writeClubContentRoleError(w, err) {
 		return
 	}
 	var req courtWriteRequest
@@ -166,7 +166,7 @@ func (s *Server) handleCreateOrganizerCourt(w http.ResponseWriter, r *http.Reque
 
 // PATCH /api/organizer/courts/{id}
 func (s *Server) handlePatchOrganizerCourt(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.requireClubOwnerRole(r); s.writeOwnerRoleError(w, err) {
+	if _, err := s.requireClubContentRole(r); s.writeClubContentRoleError(w, err) {
 		return
 	}
 	id, err := parseUUID(chi.URLParam(r, "id"))
@@ -248,7 +248,7 @@ func (s *Server) handlePatchOrganizerCourt(w http.ResponseWriter, r *http.Reques
 
 // DELETE /api/organizer/courts/{id}
 func (s *Server) handleDeleteOrganizerCourt(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.requireClubOwnerRole(r); s.writeOwnerRoleError(w, err) {
+	if _, err := s.requireClubContentRole(r); s.writeClubContentRoleError(w, err) {
 		return
 	}
 	id, err := parseUUID(chi.URLParam(r, "id"))

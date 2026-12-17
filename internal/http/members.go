@@ -78,6 +78,21 @@ func parseClubMemberRole(raw string) (sqlc.ClubMemberRole, bool) {
 	}
 }
 
+func parsePlatformRole(raw string) (sqlc.UserRole, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "player":
+		return sqlc.UserRolePlayer, true
+	case "organizer":
+		return sqlc.UserRoleOrganizer, true
+	case "owner":
+		return sqlc.UserRoleOwner, true
+	case "superadmin":
+		return sqlc.UserRoleSuperadmin, true
+	default:
+		return "", false
+	}
+}
+
 func clubRoleRank(role sqlc.ClubMemberRole) int {
 	switch role {
 	case sqlc.ClubMemberRoleOwner:
@@ -97,7 +112,7 @@ var (
 )
 
 func (s *Server) handleListClubMembers(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.requireClubOwnerRole(r); s.writeOwnerRoleError(w, err) {
+	if _, err := s.requirePeopleAdminRole(r); s.writeAdminRoleError(w, err) {
 		return
 	}
 	limit := int32(100)
@@ -148,14 +163,20 @@ func (s *Server) handleListClubMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 type addClubMemberRequest struct {
-	Email  string `json:"email"`
-	Role   string `json:"role"`
-	Status string `json:"status"`
+	Email        string `json:"email"`
+	Role         string `json:"role"`
+	Status       string `json:"status"`
+	PlatformRole string `json:"platform_role"`
 }
 
 func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
-	actorRole, err := s.requireClubOwnerRole(r)
-	if s.writeOwnerRoleError(w, err) {
+	actorRole, err := s.requirePeopleAdminRole(r)
+	if s.writeAdminRoleError(w, err) {
+		return
+	}
+	actor := auth.UserFromContext(r.Context())
+	if actor == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
 		return
 	}
 	var req addClubMemberRequest
@@ -173,11 +194,11 @@ func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation", "Роль: owner, organizer или player")
 		return
 	}
-	if role == sqlc.ClubMemberRoleOwner && actorRole != sqlc.ClubMemberRoleOwner {
-		writeError(w, http.StatusForbidden, "forbidden", "Назначить owner может только owner клуба")
+	if role == sqlc.ClubMemberRoleOwner && !s.actorIsPlatformAdmin(r) && actorRole != sqlc.ClubMemberRoleOwner {
+		writeError(w, http.StatusForbidden, "forbidden", "Назначить club owner может администратор")
 		return
 	}
-	if clubRoleRank(role) > clubRoleRank(actorRole) {
+	if !s.actorIsPlatformAdmin(r) && clubRoleRank(role) > clubRoleRank(actorRole) {
 		writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить роль выше своей")
 		return
 	}
@@ -202,6 +223,25 @@ func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось найти пользователя")
 		return
+	}
+	if raw := strings.TrimSpace(req.PlatformRole); raw != "" {
+		next, ok := parsePlatformRole(raw)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "validation", "platform_role: player, organizer, owner или superadmin")
+			return
+		}
+		if !canAssignPlatformRole(actor.Role, user.Role, next) {
+			writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить эту платформенную роль")
+			return
+		}
+		user, err = s.store.Queries.UpdateUserRole(r.Context(), sqlc.UpdateUserRoleParams{ID: user.ID, Role: next})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить платформенную роль")
+			return
+		}
+		s.insertAudit(r, "user.role_change", "user", uuidString(user.ID), map[string]any{
+			"role": string(next),
+		})
 	}
 
 	clubID := s.currentClubID(r)
@@ -276,13 +316,19 @@ func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
 }
 
 type patchClubMemberRequest struct {
-	Role   string `json:"role"`
-	Status string `json:"status"`
+	Role         string `json:"role"`
+	Status       string `json:"status"`
+	PlatformRole string `json:"platform_role"`
 }
 
 func (s *Server) handlePatchClubMember(w http.ResponseWriter, r *http.Request) {
-	actorRole, err := s.requireClubOwnerRole(r)
-	if s.writeOwnerRoleError(w, err) {
+	actorRole, err := s.requirePeopleAdminRole(r)
+	if s.writeAdminRoleError(w, err) {
+		return
+	}
+	actor := auth.UserFromContext(r.Context())
+	if actor == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
 		return
 	}
 	id, err := parseUUID(chi.URLParam(r, "id"))
@@ -335,13 +381,37 @@ func (s *Server) handlePatchClubMember(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if (role == sqlc.ClubMemberRoleOwner || row.Role == sqlc.ClubMemberRoleOwner) && actorRole != sqlc.ClubMemberRoleOwner {
-		writeError(w, http.StatusForbidden, "forbidden", "Менять owner может только owner клуба")
+	touchingOwner := role == sqlc.ClubMemberRoleOwner || row.Role == sqlc.ClubMemberRoleOwner
+	if touchingOwner && !s.actorIsPlatformAdmin(r) && actorRole != sqlc.ClubMemberRoleOwner {
+		writeError(w, http.StatusForbidden, "forbidden", "Менять club owner может администратор")
 		return
 	}
-	if clubRoleRank(role) > clubRoleRank(actorRole) {
+	if !s.actorIsPlatformAdmin(r) && clubRoleRank(role) > clubRoleRank(actorRole) {
 		writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить роль выше своей")
 		return
+	}
+	if raw := strings.TrimSpace(req.PlatformRole); raw != "" {
+		next, ok := parsePlatformRole(raw)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "validation", "platform_role: player, organizer, owner или superadmin")
+			return
+		}
+		target, tErr := s.store.Queries.GetUserByID(r.Context(), row.UserID)
+		if tErr != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить пользователя")
+			return
+		}
+		if !canAssignPlatformRole(actor.Role, target.Role, next) {
+			writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить эту платформенную роль")
+			return
+		}
+		if _, err := s.store.Queries.UpdateUserRole(r.Context(), sqlc.UpdateUserRoleParams{ID: target.ID, Role: next}); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить платформенную роль")
+			return
+		}
+		s.insertAudit(r, "user.role_change", "user", uuidString(target.ID), map[string]any{
+			"role": string(next),
+		})
 	}
 	losingOwner := row.Role == sqlc.ClubMemberRoleOwner && row.Status == sqlc.ClubMemberStatusActive &&
 		(role != sqlc.ClubMemberRoleOwner || status != sqlc.ClubMemberStatusActive)
@@ -446,10 +516,10 @@ func (s *Server) activateClubPlayerProfile(r *http.Request, userID pgtype.UUID) 
 // the Pairly account (anonymize → «Удалённый аккаунт», hide from ranking/players,
 // cancel registrations). Owner-only; last active owner cannot be removed.
 func (s *Server) handleDeleteClubMember(w http.ResponseWriter, r *http.Request) {
-	actorRole, err := s.requireClubOwnerRole(r)
-	if s.writeOwnerRoleError(w, err) {
+	if err := s.requireSuperadminRole(r); s.writeSuperRoleError(w, err) {
 		return
 	}
+	actorRole := sqlc.ClubMemberRoleOwner
 	id, err := parseUUID(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")

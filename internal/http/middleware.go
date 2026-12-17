@@ -49,9 +49,31 @@ func (s *Server) requireOrganizer(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) requireClubOwner(next http.Handler) http.Handler {
+func (s *Server) requireClubContent(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := s.requireClubOwnerRole(r); s.writeOwnerRoleError(w, err) {
+		if _, err := s.requireClubContentRole(r); s.writeClubContentRoleError(w, err) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) requirePeopleAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := s.requirePeopleAdminRole(r); s.writeAdminRoleError(w, err) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) requireClubOwner(next http.Handler) http.Handler {
+	return s.requirePeopleAdmin(next)
+}
+
+func (s *Server) requireSuperadmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := s.requireSuperadminRole(r); s.writeSuperRoleError(w, err) {
 			return
 		}
 		next.ServeHTTP(w, r)

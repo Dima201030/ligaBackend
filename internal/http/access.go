@@ -11,48 +11,82 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Organizer access scopes for the current club tenant.
+// Organizer access scopes for the current club tenant (/me + UI gating).
+//
+// Matrix (Lil 2026-12-17):
+//  1. club organizer  = club_memberships.role=organizer → "club"
+//     tournaments/matches/bracket only in own club; club content/settings
+//  2. platform organizer = users.role=organizer → "tournament"
+//     tournaments in any club; no club content by default
+//  3. admin = users.role=owner → "admin"
+//     + people management; may assign club-org / platform-org / admin;
+//     NOT superadmin; NOT analytics/wipe/secrets
+//  4. superadmin = users.role=superadmin → "super"
+//     analytics, wipe, secrets, assign superadmin
+//
+// club_memberships.role=owner (legacy club owner) → club-scoped "admin"
+// for that club (people + content), without global users.role=owner powers.
 const (
 	organizerAccessNone       = "none"
-	organizerAccessTournament = "tournament" // limited: tournaments, matches, bracket, players
-	organizerAccessFull       = "full"       // club owner: members, settings, applications, content
+	organizerAccessTournament = "tournament"
+	organizerAccessClub       = "club"
+	organizerAccessAdmin      = "admin"
+	organizerAccessSuper      = "super"
+	// Deprecated alias kept for older clients during rollout.
+	organizerAccessFull = "full"
 )
 
-var errForbiddenOwner = errors.New("forbidden owner")
+var (
+	errForbiddenOwner       = errors.New("forbidden owner")
+	errForbiddenAdmin       = errors.New("forbidden admin")
+	errForbiddenClubContent = errors.New("forbidden club content")
+	errForbiddenSuper       = errors.New("forbidden superadmin")
+)
 
-// actorClubMembershipRole returns the caller's membership role in the current club.
-// Global owner/superadmin is treated as club owner when they have no membership row.
-// Global organizer is treated as club organizer (limited) when they have no membership row.
-// Club owners of any club get tournament-organizer access on other clubs (publish anywhere)
-// without becoming club admins there — no global "current club" switcher required.
+type membershipSnapshot struct {
+	found  bool
+	role   sqlc.ClubMemberRole
+	status sqlc.ClubMemberStatus
+}
+
+func (s *Server) loadClubMembership(r *http.Request, userID pgtype.UUID) (membershipSnapshot, error) {
+	row, err := s.store.Queries.GetClubMembership(r.Context(), sqlc.GetClubMembershipParams{
+		ClubID: s.currentClubID(r),
+		UserID: userID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return membershipSnapshot{}, nil
+		}
+		return membershipSnapshot{}, err
+	}
+	return membershipSnapshot{found: true, role: row.Role, status: row.Status}, nil
+}
+
+// actorClubMembershipRole returns the effective club role for tournament gates.
+// Active organizer/owner membership wins. Weaker membership (player) does not
+// block platform organizer/admin/superadmin. Without membership, global role
+// synthesizes organizer (platform org) or owner (admin/super).
 func (s *Server) actorClubMembershipRole(r *http.Request) (sqlc.ClubMemberRole, error) {
 	actor := auth.UserFromContext(r.Context())
 	if actor == nil {
 		return "", errUnauthorized
 	}
-	row, err := s.store.Queries.GetClubMembership(r.Context(), sqlc.GetClubMembershipParams{
-		ClubID: s.currentClubID(r),
-		UserID: actor.ID,
-	})
-	if err == nil && row.Status == sqlc.ClubMemberStatusActive {
-		return row.Role, nil
-	}
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	mem, err := s.loadClubMembership(r, actor.ID)
+	if err != nil {
 		return "", err
 	}
+	if mem.found && mem.status == sqlc.ClubMemberStatusActive {
+		if clubRoleRank(mem.role) >= clubRoleRank(sqlc.ClubMemberRoleOrganizer) {
+			return mem.role, nil
+		}
+	}
 	switch actor.Role {
-	case sqlc.UserRoleOwner, sqlc.UserRoleSuperadmin:
+	case sqlc.UserRoleSuperadmin, sqlc.UserRoleOwner:
 		return sqlc.ClubMemberRoleOwner, nil
 	case sqlc.UserRoleOrganizer:
 		return sqlc.ClubMemberRoleOrganizer, nil
 	default:
-		owns, ownErr := s.userOwnsAnyClub(r.Context(), actor.ID)
-		if ownErr != nil {
-			return "", ownErr
-		}
-		if owns {
-			return sqlc.ClubMemberRoleOrganizer, nil
-		}
 		return "", errForbiddenClub
 	}
 }
@@ -71,10 +105,8 @@ func (s *Server) userOwnsAnyClub(ctx context.Context, userID pgtype.UUID) (bool,
 	return false, nil
 }
 
-// canPublishTournamentToClub decides whether the actor may create/manage a tournament
-// under the given club. Platform organizers (users.role organizer+) publish anywhere
-// without club membership. Club owners may also publish under another club.
-// Legacy club_memberships.role=organizer still works for that club only.
+// canPublishTournamentToClub: platform organizer/admin/super anywhere;
+// club organizer/owner membership only for that club.
 func (s *Server) canPublishTournamentToClub(r *http.Request, clubID pgtype.UUID) (bool, error) {
 	actor := auth.UserFromContext(r.Context())
 	if actor == nil {
@@ -88,36 +120,55 @@ func (s *Server) canPublishTournamentToClub(r *http.Request, clubID pgtype.UUID)
 		UserID: actor.ID,
 	})
 	if err == nil && row.Status == sqlc.ClubMemberStatusActive {
-		if clubRoleRank(row.Role) >= clubRoleRank(sqlc.ClubMemberRoleOrganizer) {
-			return true, nil
-		}
-	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return clubRoleRank(row.Role) >= clubRoleRank(sqlc.ClubMemberRoleOrganizer), nil
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
 	}
-	owns, ownErr := s.userOwnsAnyClub(r.Context(), actor.ID)
-	if ownErr != nil {
-		return false, ownErr
-	}
-	return owns, nil
+	return false, nil
 }
 
-// actorOrganizerAccess resolves club-scoped organizer access for /me and UI gating.
+// actorOrganizerAccess resolves cabinet scope for /me and UI gating.
 func (s *Server) actorOrganizerAccess(r *http.Request) (access string, role sqlc.ClubMemberRole, err error) {
-	role, err = s.actorClubMembershipRole(r)
+	actor := auth.UserFromContext(r.Context())
+	if actor == nil {
+		return organizerAccessNone, "", nil
+	}
+	mem, err := s.loadClubMembership(r, actor.ID)
 	if err != nil {
-		if errors.Is(err, errUnauthorized) || errors.Is(err, errForbiddenClub) {
-			return organizerAccessNone, "", nil
-		}
 		return organizerAccessNone, "", err
 	}
-	switch role {
-	case sqlc.ClubMemberRoleOwner:
-		return organizerAccessFull, role, nil
-	case sqlc.ClubMemberRoleOrganizer:
-		return organizerAccessTournament, role, nil
-	default:
-		return organizerAccessNone, role, nil
+	clubRole := sqlc.ClubMemberRole("")
+	if mem.found && mem.status == sqlc.ClubMemberStatusActive {
+		clubRole = mem.role
 	}
+
+	switch actor.Role {
+	case sqlc.UserRoleSuperadmin:
+		if clubRole == "" {
+			clubRole = sqlc.ClubMemberRoleOwner
+		}
+		return organizerAccessSuper, clubRole, nil
+	case sqlc.UserRoleOwner:
+		if clubRole == "" {
+			clubRole = sqlc.ClubMemberRoleOwner
+		}
+		return organizerAccessAdmin, clubRole, nil
+	}
+
+	if mem.found && mem.status == sqlc.ClubMemberStatusActive {
+		switch mem.role {
+		case sqlc.ClubMemberRoleOwner:
+			return organizerAccessAdmin, mem.role, nil
+		case sqlc.ClubMemberRoleOrganizer:
+			return organizerAccessClub, mem.role, nil
+		}
+	}
+
+	if actor.Role == sqlc.UserRoleOrganizer {
+		return organizerAccessTournament, sqlc.ClubMemberRoleOrganizer, nil
+	}
+	return organizerAccessNone, clubRole, nil
 }
 
 func (s *Server) requireClubOrganizerRole(r *http.Request) (sqlc.ClubMemberRole, error) {
@@ -131,15 +182,86 @@ func (s *Server) requireClubOrganizerRole(r *http.Request) (sqlc.ClubMemberRole,
 	return role, nil
 }
 
-func (s *Server) requireClubOwnerRole(r *http.Request) (sqlc.ClubMemberRole, error) {
-	role, err := s.actorClubMembershipRole(r)
+// requireClubContentRole: club organizer/owner membership, or platform admin/super.
+func (s *Server) requireClubContentRole(r *http.Request) (sqlc.ClubMemberRole, error) {
+	access, role, err := s.actorOrganizerAccess(r)
 	if err != nil {
 		return "", err
 	}
-	if role != sqlc.ClubMemberRoleOwner {
-		return role, errForbiddenOwner
+	switch access {
+	case organizerAccessClub, organizerAccessAdmin, organizerAccessSuper, organizerAccessFull:
+		return role, nil
+	default:
+		if role == "" {
+			return "", errForbiddenClub
+		}
+		return role, errForbiddenClubContent
 	}
-	return role, nil
+}
+
+// requirePeopleAdminRole: platform admin/super, or club membership owner on this club.
+func (s *Server) requirePeopleAdminRole(r *http.Request) (sqlc.ClubMemberRole, error) {
+	access, role, err := s.actorOrganizerAccess(r)
+	if err != nil {
+		return "", err
+	}
+	switch access {
+	case organizerAccessAdmin, organizerAccessSuper, organizerAccessFull:
+		return role, nil
+	default:
+		if role == "" {
+			return "", errForbiddenClub
+		}
+		return role, errForbiddenAdmin
+	}
+}
+
+// requireClubOwnerRole keeps the name for wipe/critical callers that historically
+// meant "club owner"; under the matrix this is superadmin OR club membership owner
+// only when used for non-critical paths. Prefer requireSuperadminRole for wipe/analytics.
+func (s *Server) requireClubOwnerRole(r *http.Request) (sqlc.ClubMemberRole, error) {
+	return s.requirePeopleAdminRole(r)
+}
+
+func (s *Server) requireSuperadminRole(r *http.Request) error {
+	actor := auth.UserFromContext(r.Context())
+	if actor == nil {
+		return errUnauthorized
+	}
+	if actor.Role != sqlc.UserRoleSuperadmin {
+		return errForbiddenSuper
+	}
+	return nil
+}
+
+func (s *Server) actorIsPlatformAdmin(r *http.Request) bool {
+	actor := auth.UserFromContext(r.Context())
+	return actor != nil && (actor.Role == sqlc.UserRoleOwner || actor.Role == sqlc.UserRoleSuperadmin)
+}
+
+func (s *Server) actorIsSuperadmin(r *http.Request) bool {
+	actor := auth.UserFromContext(r.Context())
+	return actor != nil && actor.Role == sqlc.UserRoleSuperadmin
+}
+
+// canAssignPlatformRole reports whether actor may set target's users.role to next.
+func canAssignPlatformRole(actorRole, targetRole, next sqlc.UserRole) bool {
+	if next != sqlc.UserRolePlayer && next != sqlc.UserRoleOrganizer &&
+		next != sqlc.UserRoleOwner && next != sqlc.UserRoleSuperadmin {
+		return false
+	}
+	switch actorRole {
+	case sqlc.UserRoleSuperadmin:
+		return true
+	case sqlc.UserRoleOwner:
+		// Admin: club-org / platform-org / admin — not superadmin; cannot touch superadmins.
+		if targetRole == sqlc.UserRoleSuperadmin || next == sqlc.UserRoleSuperadmin {
+			return false
+		}
+		return next == sqlc.UserRolePlayer || next == sqlc.UserRoleOrganizer || next == sqlc.UserRoleOwner
+	default:
+		return false
+	}
 }
 
 func (s *Server) writeOwnerRoleError(w http.ResponseWriter, err error) bool {
@@ -149,8 +271,44 @@ func (s *Server) writeOwnerRoleError(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.Is(err, errUnauthorized):
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
-	case errors.Is(err, errForbiddenClub), errors.Is(err, errForbiddenOwner):
-		writeError(w, http.StatusForbidden, "forbidden", "Нужна роль владельца клуба")
+	case errors.Is(err, errForbiddenClub), errors.Is(err, errForbiddenOwner), errors.Is(err, errForbiddenAdmin):
+		writeError(w, http.StatusForbidden, "forbidden", "Нужна роль администратора")
+	case errors.Is(err, errForbiddenSuper):
+		writeError(w, http.StatusForbidden, "forbidden", "Нужна роль супер-администратора")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить права")
+	}
+	return true
+}
+
+func (s *Server) writeClubContentRoleError(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	switch {
+	case errors.Is(err, errUnauthorized):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
+	case errors.Is(err, errForbiddenClub), errors.Is(err, errForbiddenClubContent):
+		writeError(w, http.StatusForbidden, "forbidden", "Нужна роль организатора клуба или администратора")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить права")
+	}
+	return true
+}
+
+func (s *Server) writeAdminRoleError(w http.ResponseWriter, err error) bool {
+	return s.writeOwnerRoleError(w, err)
+}
+
+func (s *Server) writeSuperRoleError(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	switch {
+	case errors.Is(err, errUnauthorized):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
+	case errors.Is(err, errForbiddenSuper), errors.Is(err, errForbiddenOwner), errors.Is(err, errForbiddenAdmin):
+		writeError(w, http.StatusForbidden, "forbidden", "Нужна роль супер-администратора")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить права")
 	}

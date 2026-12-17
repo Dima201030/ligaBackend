@@ -45,18 +45,14 @@ func TestOrganizerAnalyticsSummaryAccess(t *testing.T) {
 		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM clubs WHERE id=$1`, club.ID)
 	})
 
-	owner := createAccessUser(t, store, "anl-owner-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
+	admin := createAccessUser(t, store, "anl-admin-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOwner)
 	org := createAccessUser(t, store, "anl-org-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
+	super := createAccessUser(t, store, "anl-super-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleSuperadmin)
 	t.Cleanup(func() {
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2`, owner.ID, org.ID)
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2`, owner.ID, org.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2 OR user_id=$3`, admin.ID, org.ID, super.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2 OR id=$3`, admin.ID, org.ID, super.ID)
 	})
 
-	if _, err := store.Queries.CreateClubMembership(ctx, sqlc.CreateClubMembershipParams{
-		ClubID: club.ID, UserID: owner.ID, Role: sqlc.ClubMemberRoleOwner, Status: sqlc.ClubMemberStatusActive,
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := store.Queries.CreateClubMembership(ctx, sqlc.CreateClubMembershipParams{
 		ClubID: club.ID, UserID: org.ID, Role: sqlc.ClubMemberRoleOrganizer, Status: sqlc.ClubMemberStatusActive,
 	}); err != nil {
@@ -84,15 +80,26 @@ func TestOrganizerAnalyticsSummaryAccess(t *testing.T) {
 		t.Fatalf("org want 403, got %d %s", orgRec.Code, orgRec.Body.String())
 	}
 
+	adminReq := httptest.NewRequest(http.MethodGet, "/api/organizer/analytics/summary", nil)
+	adminReq.Header.Set("X-Club-Slug", clubSlug)
+	adminReq = adminReq.WithContext(auth.SetUser(adminReq.Context(), &auth.SessionUser{
+		ID: admin.ID, Email: emailString(admin.Email), Role: admin.Role, Status: admin.Status,
+	}))
+	adminRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(adminRec, adminReq)
+	if adminRec.Code != http.StatusForbidden {
+		t.Fatalf("admin want 403, got %d %s", adminRec.Code, adminRec.Body.String())
+	}
+
 	ownerReq := httptest.NewRequest(http.MethodGet, "/api/organizer/analytics/summary", nil)
 	ownerReq.Header.Set("X-Club-Slug", clubSlug)
 	ownerReq = ownerReq.WithContext(auth.SetUser(ownerReq.Context(), &auth.SessionUser{
-		ID: owner.ID, Email: emailString(owner.Email), Role: owner.Role, Status: owner.Status,
+		ID: super.ID, Email: emailString(super.Email), Role: super.Role, Status: super.Status,
 	}))
 	ownerRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(ownerRec, ownerReq)
 	if ownerRec.Code != http.StatusOK {
-		t.Fatalf("owner want 200, got %d %s", ownerRec.Code, ownerRec.Body.String())
+		t.Fatalf("superadmin want 200, got %d %s", ownerRec.Code, ownerRec.Body.String())
 	}
 
 	var body map[string]any

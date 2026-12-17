@@ -49,9 +49,10 @@ func TestOrganizerAuditLogsAccess(t *testing.T) {
 
 	owner := createAccessUser(t, store, "aud-owner-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
 	org := createAccessUser(t, store, "aud-org-"+itoaMem(suffix)+"@example.com", sqlc.UserRolePlayer)
+	platOrg := createAccessUser(t, store, "aud-plat-"+itoaMem(suffix)+"@example.com", sqlc.UserRoleOrganizer)
 	t.Cleanup(func() {
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2`, owner.ID, org.ID)
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2`, owner.ID, org.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM profiles WHERE user_id=$1 OR user_id=$2 OR user_id=$3`, owner.ID, org.ID, platOrg.ID)
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1 OR id=$2 OR id=$3`, owner.ID, org.ID, platOrg.ID)
 	})
 
 	if _, err := store.Queries.CreateClubMembership(ctx, sqlc.CreateClubMembershipParams{
@@ -95,6 +96,7 @@ func TestOrganizerAuditLogsAccess(t *testing.T) {
 		t.Fatalf("unauth want 401, got %d %s", unauthRec.Code, unauthRec.Body.String())
 	}
 
+	// Club organizer may read audit (club content scope).
 	orgReq := httptest.NewRequest(http.MethodGet, "/api/organizer/audit-logs", nil)
 	orgReq.Header.Set("X-Club-Slug", clubSlug)
 	orgReq = orgReq.WithContext(auth.SetUser(orgReq.Context(), &auth.SessionUser{
@@ -102,8 +104,20 @@ func TestOrganizerAuditLogsAccess(t *testing.T) {
 	}))
 	orgRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(orgRec, orgReq)
-	if orgRec.Code != http.StatusForbidden {
-		t.Fatalf("org want 403, got %d %s", orgRec.Code, orgRec.Body.String())
+	if orgRec.Code != http.StatusOK {
+		t.Fatalf("club org want 200, got %d %s", orgRec.Code, orgRec.Body.String())
+	}
+
+	// Platform organizer without club membership has no club content.
+	platReq := httptest.NewRequest(http.MethodGet, "/api/organizer/audit-logs", nil)
+	platReq.Header.Set("X-Club-Slug", clubSlug)
+	platReq = platReq.WithContext(auth.SetUser(platReq.Context(), &auth.SessionUser{
+		ID: platOrg.ID, Email: emailString(platOrg.Email), Role: platOrg.Role, Status: platOrg.Status,
+	}))
+	platRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(platRec, platReq)
+	if platRec.Code != http.StatusForbidden {
+		t.Fatalf("platform org want 403, got %d %s", platRec.Code, platRec.Body.String())
 	}
 
 	ownerReq := httptest.NewRequest(http.MethodGet, "/api/organizer/audit-logs", nil)
