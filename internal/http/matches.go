@@ -570,6 +570,9 @@ func (s *Server) handleSubmitScore(w http.ResponseWriter, r *http.Request) {
 		resp["tournament_completed"] = true
 		resp["ratings_applied"] = outcome.RatingsApplied
 	}
+	if outcome.BracketPublished {
+		resp["bracket_published"] = true
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -623,6 +626,9 @@ func (s *Server) handleWalkover(w http.ResponseWriter, r *http.Request) {
 	if outcome.TournamentCompleted {
 		resp["tournament_completed"] = true
 		resp["ratings_applied"] = outcome.RatingsApplied
+	}
+	if outcome.BracketPublished {
+		resp["bracket_published"] = true
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -700,6 +706,9 @@ func (s *Server) handleRetireMatch(w http.ResponseWriter, r *http.Request) {
 		resp["tournament_completed"] = true
 		resp["ratings_applied"] = outcome.RatingsApplied
 	}
+	if outcome.BracketPublished {
+		resp["bracket_published"] = true
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -753,6 +762,9 @@ func (s *Server) handleDisqualifyMatch(w http.ResponseWriter, r *http.Request) {
 	if outcome.TournamentCompleted {
 		resp["tournament_completed"] = true
 		resp["ratings_applied"] = outcome.RatingsApplied
+	}
+	if outcome.BracketPublished {
+		resp["bracket_published"] = true
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

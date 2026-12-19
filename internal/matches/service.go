@@ -26,6 +26,8 @@ import (
 //     do not lock the bracket.
 //   - After any completed/walkover result, regenerate is refused (ErrBracketLocked).
 //   - Publish moves draft → published; re-publish of already published is idempotent.
+//   - Submit score / walkover / retire / DQ publish a draft bracket in the same TX
+//     so the public page shows the result without a separate publish step.
 //   - Submit score / walkover / cancel use optimistic version locking; concurrent
 //     writers get ErrConflict. Winner advance into next_match runs in the same TX.
 //     Groups-playoff also syncs A1/B1/… playoff slots from finished group standings
@@ -691,6 +693,7 @@ type FinishOutcome struct {
 	TournamentWentLive  bool
 	TournamentCompleted bool
 	RatingsApplied      int
+	BracketPublished    bool
 }
 
 // SubmitScore records a set score and advances the winner (and loser to 3rd place if wired).
@@ -939,6 +942,22 @@ func finishMatch(ctx context.Context, store *db.Store, in finishParams) (FinishO
 		if err := maybeAutoFillMissingPlaces(ctx, tx, q, tour); err != nil {
 			return FinishOutcome{}, err
 		}
+	}
+
+	if tour.BracketStatus == sqlc.BracketStatusDraft {
+		published, err := q.PublishTournamentBracket(ctx, match.TournamentID)
+		if err != nil {
+			return FinishOutcome{}, err
+		}
+		tour = published
+		out.BracketPublished = true
+		_, _ = q.InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
+			ActorID:  in.ActorID,
+			Action:   "bracket.publish",
+			Entity:   "tournament",
+			EntityID: pgtype.Text{String: uuidString(match.TournamentID), Valid: true},
+			Diff:     []byte(`{"auto":true}`),
+		})
 	}
 
 	diff := in.AuditDiff

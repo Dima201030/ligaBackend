@@ -227,6 +227,79 @@ func TestGenerateByeAndScoreAdvance(t *testing.T) {
 	}
 }
 
+func TestSubmitScorePublishesDraftBracket(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	slug := fmt.Sprintf("pub-%d", time.Now().UnixNano())
+	tour := createOpenTournament(t, store, slug, 16)
+	confirmPlayers(t, store, tour.ID, 4, slug)
+
+	actor := createPlayer(t, store, fmt.Sprintf("org-%s@test.local", slug))
+	tour, _, err := matches.Generate(ctx, store, matches.GenerateInput{
+		TournamentID: tour.ID,
+		Seeding:      "seed",
+		ActorID:      actor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tour.BracketStatus != sqlc.BracketStatusDraft {
+		t.Fatalf("status=%s want draft", tour.BracketStatus)
+	}
+
+	all, err := store.Queries.ListMatchesByTournament(ctx, tour.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var playable *sqlc.Match
+	for i := range all {
+		m := all[i]
+		if m.Status != sqlc.MatchStatusScheduled || m.IsBye {
+			continue
+		}
+		sides, err := store.Queries.ListMatchSidesByMatchIDs(ctx, []pgtype.UUID{m.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok := true
+		for _, s := range sides {
+			if !s.PlayerID.Valid {
+				ok = false
+			}
+		}
+		if ok && len(sides) == 2 {
+			playable = &m
+			break
+		}
+	}
+	if playable == nil {
+		t.Fatal("no playable first-round match")
+	}
+
+	outcome, err := matches.SubmitScore(ctx, store, matches.ScoreInput{
+		MatchID: playable.ID,
+		Sets: []matches.SetScore{
+			{Side1: 6, Side2: 4},
+			{Side1: 6, Side2: 2},
+		},
+		Version: playable.Version,
+		ActorID: actor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.BracketPublished {
+		t.Fatal("score on a draft bracket should publish it")
+	}
+	got, err := store.Queries.GetTournamentByID(ctx, tour.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BracketStatus != sqlc.BracketStatusPublished {
+		t.Fatalf("bracket_status=%s want published", got.BracketStatus)
+	}
+}
+
 func TestSwapSlotsPlayersAndBye(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
