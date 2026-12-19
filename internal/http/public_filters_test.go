@@ -126,6 +126,7 @@ func TestPublicVenueHidesLegacyBranding(t *testing.T) {
 		{Name: "Корты Пушкин", Address: "Санкт-Петербург, Пушкинский район"},
 		{Name: "MISTER PUSHKIN", Address: "Pushkin district"},
 		{Name: "Pairly", Address: "Pairly Arena"},
+		{Name: "OTLA", Address: "OTLA Arena"},
 	}
 	for _, in := range cases {
 		got := publicVenue(in)

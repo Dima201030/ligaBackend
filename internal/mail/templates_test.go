@@ -10,8 +10,11 @@ func TestRenderConfirmEmail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(msg.Subject, "email") {
+	if !strings.Contains(msg.Subject, "email") || !strings.Contains(msg.Subject, "OTLA") {
 		t.Fatalf("subject=%q", msg.Subject)
+	}
+	if strings.Contains(msg.Subject, "Pairly") || strings.Contains(msg.TextBody, "Pairly") {
+		t.Fatalf("legacy brand leaked: subject=%q body=%q", msg.Subject, msg.TextBody)
 	}
 	if !strings.Contains(msg.TextBody, "Ира") || !strings.Contains(msg.TextBody, "https://example/confirm") {
 		t.Fatalf("body=%q", msg.TextBody)

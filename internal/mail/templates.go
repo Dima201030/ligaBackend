@@ -28,17 +28,17 @@ func Render(template string, payload []byte) (Message, error) {
 	case "confirm_email":
 		url := str(data, "confirm_url")
 		token := str(data, "token")
-		body := fmt.Sprintf("Здравствуйте%s!\n\nПодтвердите email для платформы Pairly.\n", greet(name))
+		body := fmt.Sprintf("Здравствуйте%s!\n\nПодтвердите email для платформы OTLA.\n", greet(name))
 		if url != "" {
 			body += "\nСсылка: " + url + "\n"
 		} else if token != "" {
 			body += "\nТокен подтверждения: " + token + "\n"
 		}
 		body += "\nЕсли вы не регистрировались — просто игнорируйте письмо.\n"
-		return Message{Subject: "Подтверждение email — Pairly", TextBody: body}, nil
+		return Message{Subject: "Подтверждение email — OTLA", TextBody: body}, nil
 	case "registration_received":
 		return Message{
-			Subject: "Заявка получена — Pairly",
+			Subject: "Заявка получена — OTLA",
 			TextBody: fmt.Sprintf(
 				"Здравствуйте%s!\n\nМы получили вашу заявку на участие в лиге. Организатор проверит данные и подтвердит аккаунт.\n",
 				greet(name),
@@ -51,7 +51,7 @@ func Render(template string, payload []byte) (Message, error) {
 			extra = " Категория: " + level + "."
 		}
 		return Message{
-			Subject: "Заявка одобрена — Pairly",
+			Subject: "Заявка одобрена — OTLA",
 			TextBody: fmt.Sprintf(
 				"Здравствуйте%s!\n\nВаша заявка одобрена.%s Можно входить в кабинет и записываться на турниры.\n",
 				greet(name), extra,
@@ -59,7 +59,7 @@ func Render(template string, payload []byte) (Message, error) {
 		}, nil
 	case "application_rejected":
 		return Message{
-			Subject: "Заявка отклонена — Pairly",
+			Subject: "Заявка отклонена — OTLA",
 			TextBody: fmt.Sprintf(
 				"Здравствуйте%s!\n\nК сожалению, заявка отклонена. Свяжитесь с организатором платформы, если нужны подробности.\n",
 				greet(name),
@@ -68,14 +68,14 @@ func Render(template string, payload []byte) (Message, error) {
 	case "password_reset":
 		url := str(data, "reset_url")
 		token := str(data, "token")
-		body := fmt.Sprintf("Здравствуйте%s!\n\nЗапрос на сброс пароля на платформе Pairly.\n", greet(name))
+		body := fmt.Sprintf("Здравствуйте%s!\n\nЗапрос на сброс пароля на платформе OTLA.\n", greet(name))
 		if url != "" {
 			body += "\nСсылка (действует ограниченное время): " + url + "\n"
 		} else if token != "" {
 			body += "\nТокен сброса: " + token + "\n"
 		}
 		body += "\nЕсли вы не запрашивали сброс — игнорируйте письмо.\n"
-		return Message{Subject: "Сброс пароля — Pairly", TextBody: body}, nil
+		return Message{Subject: "Сброс пароля — OTLA", TextBody: body}, nil
 	case "tournament_registration_confirmed":
 		title := str(data, "tournament_title")
 		body := fmt.Sprintf(
@@ -99,7 +99,7 @@ func Render(template string, payload []byte) (Message, error) {
 		return Message{Subject: registrationSubject("Лист ожидания", title), TextBody: body}, nil
 	default:
 		return Message{
-			Subject:  "Уведомление — Pairly",
+			Subject:  "Уведомление — OTLA",
 			TextBody: fmt.Sprintf("Шаблон: %s\nДанные: %s\n", template, string(payload)),
 		}, nil
 	}
@@ -134,7 +134,7 @@ func tournamentPhrase(title string) string {
 
 func registrationSubject(prefix, title string) string {
 	if title == "" {
-		return prefix + " — Pairly"
+		return prefix + " — OTLA"
 	}
 	return prefix + " — " + title
 }

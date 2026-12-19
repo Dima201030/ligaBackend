@@ -268,7 +268,8 @@ func publicVenue(v venueJSON) venueJSON {
 			strings.Contains(l, "пушкин") ||
 			strings.Contains(l, "волхонск") ||
 			strings.Contains(l, "pairly") ||
-			strings.Contains(l, "парли")
+			strings.Contains(l, "парли") ||
+			strings.Contains(l, "otla")
 	}
 	if legacy(v.Name) {
 		v.Name = "Корты"
