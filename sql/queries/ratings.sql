@@ -49,6 +49,15 @@ SELECT EXISTS(
     WHERE tournament_id = $1 AND player_id = $2 AND kind = 'tournament'
 )::bool AS exists;
 
+-- name: ListTournamentRatingEventPlayers :many
+SELECT DISTINCT player_id
+FROM rating_events
+WHERE tournament_id = $1 AND kind = 'tournament';
+
+-- name: DeleteTournamentRatingEvents :exec
+DELETE FROM rating_events
+WHERE tournament_id = $1 AND kind = 'tournament';
+
 -- name: ListRatingEventsByPlayer :many
 SELECT id, player_id, match_id, tournament_id, kind, discipline,
        points_delta, rating_delta, rating_after, points_after,

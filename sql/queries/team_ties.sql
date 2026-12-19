@@ -49,6 +49,18 @@ UPDATE team_ties SET
     updated_at = now()
 WHERE id = $1;
 
+-- name: ResetTeamTiePlay :exec
+UPDATE team_ties SET
+    home_points = 0,
+    away_points = 0,
+    winner_team_id = NULL,
+    status = 'scheduled',
+    home_lineup_at = NULL,
+    away_lineup_at = NULL,
+    version = version + 1,
+    updated_at = now()
+WHERE id = $1;
+
 -- name: SetTeamTieHomeTeam :exec
 UPDATE team_ties SET home_team_id = $2, updated_at = now()
 WHERE id = $1;
