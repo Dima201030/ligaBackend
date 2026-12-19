@@ -211,7 +211,7 @@ func (s *Server) handlePairlyLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Reset(limitKey)
-	s.setSessionCookie(w, token)
+	s.setSessionCookie(w, r, token)
 
 	links, _ := s.store.Queries.ListIdentityLinksByUser(ctx, user.ID)
 	linkJSON := make([]identityLinkJSON, 0, len(links))
