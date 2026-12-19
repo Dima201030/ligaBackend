@@ -47,6 +47,46 @@ WHERE id = $1
   AND bracket_status IN ('draft', 'published')
 RETURNING *;
 
+-- name: ClearTournamentBracket :one
+UPDATE tournaments
+SET bracket_status = 'none',
+    bracket_published_at = NULL,
+    bracket_version = bracket_version + 1,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: ReopenTournamentPlay :one
+UPDATE tournaments
+SET status = CASE
+        WHEN status IN ('live', 'completed') THEN 'scheduled'::tournament_status
+        ELSE status
+    END,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: ResetMatchPlayState :exec
+UPDATE matches
+SET status = CASE
+        WHEN is_bye THEN 'bye'::match_status
+        ELSE 'scheduled'::match_status
+    END,
+    score_sets = NULL,
+    score_text = NULL,
+    winner_side = CASE WHEN is_bye THEN winner_side ELSE NULL END,
+    version = version + 1,
+    updated_at = now()
+WHERE id = $1;
+
+-- name: ClearMatchByeFlag :exec
+UPDATE matches
+SET is_bye = false,
+    winner_side = NULL,
+    status = 'scheduled',
+    updated_at = now()
+WHERE id = $1;
+
 -- name: CountResultMatches :one
 SELECT COUNT(*)::int AS count
 FROM matches

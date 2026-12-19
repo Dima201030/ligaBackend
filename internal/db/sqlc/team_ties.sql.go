@@ -627,6 +627,24 @@ func (q *Queries) PublishTeamTieHomeLineup(ctx context.Context, arg PublishTeamT
 	return i, err
 }
 
+const resetTeamTiePlay = `-- name: ResetTeamTiePlay :exec
+UPDATE team_ties SET
+    home_points = 0,
+    away_points = 0,
+    winner_team_id = NULL,
+    status = 'scheduled',
+    home_lineup_at = NULL,
+    away_lineup_at = NULL,
+    version = version + 1,
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) ResetTeamTiePlay(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, resetTeamTiePlay, id)
+	return err
+}
+
 const setTeamTieAwayTeam = `-- name: SetTeamTieAwayTeam :exec
 UPDATE team_ties SET away_team_id = $2, updated_at = now()
 WHERE id = $1

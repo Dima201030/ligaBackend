@@ -241,6 +241,9 @@ func NewWithOptions(opts Options) *Server {
 			super.Use(s.requireSuperadmin)
 			super.Delete("/members/{id}", s.handleDeleteClubMember)
 			super.Get("/analytics/summary", s.handleOrganizerAnalyticsSummary)
+			super.Post("/tournaments/{id}/reset/bracket", s.handleResetTournamentBracket)
+			super.Post("/tournaments/{id}/reset/matches", s.handleResetTournamentMatches)
+			super.Post("/tournaments/{id}/reset/play", s.handleResetTournamentPlay)
 		})
 	})
 
