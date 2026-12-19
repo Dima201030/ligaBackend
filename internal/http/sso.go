@@ -95,7 +95,7 @@ func (s *Server) handleSSOConsume(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать сессию")
 		return
 	}
-	s.setSessionCookie(w, token)
+	s.setSessionCookie(w, r, token)
 
 	http.Redirect(w, r, next, http.StatusFound)
 }

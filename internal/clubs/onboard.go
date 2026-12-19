@@ -151,7 +151,7 @@ func defaultPages(clubName string) []pageSeed {
 		{
 			Slug:  "club",
 			Title: "Клуб",
-			Body:  fmt.Sprintf("%s — теннисный клуб на платформе Pairly.", clubName),
+			Body:  fmt.Sprintf("%s — теннисный клуб на платформе OTLA.", clubName),
 		},
 		{
 			Slug:  "contacts",

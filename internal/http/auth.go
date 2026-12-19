@@ -277,7 +277,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Reset(limitKey)
-	s.setSessionCookie(w, token)
+	s.setSessionCookie(w, r, token)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user": userWithProfileJSON(user, profile.Level, profile.Phone, user.CreatedAt, user.UpdatedAt),
@@ -285,13 +285,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(s.cfg.SessionCookieName())
-	if err == nil && cookie.Value != "" {
-		if user, loadErr := auth.LoadSessionUser(r.Context(), s.store, cookie.Value); loadErr == nil && user != nil {
+	if token := s.readSessionCookie(r); token != "" {
+		if user, loadErr := auth.LoadSessionUser(r.Context(), s.store, token); loadErr == nil && user != nil {
 			_ = s.store.Queries.RevokeSession(r.Context(), user.SessionID)
 		}
 	}
-	s.clearSessionCookie(w)
+	s.clearSessionCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -369,30 +368,6 @@ func (s *Server) handleConfirmEmail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"email": emailString(user.Email),
-	})
-}
-
-func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     s.cfg.SessionCookieName(),
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   s.cfg.CookieSecure,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   int(auth.SessionAbsoluteTTL.Seconds()),
-	})
-}
-
-func (s *Server) clearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     s.cfg.SessionCookieName(),
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   s.cfg.CookieSecure,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
 	})
 }
 

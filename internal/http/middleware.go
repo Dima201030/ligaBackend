@@ -10,9 +10,8 @@ import (
 
 func (s *Server) withSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(s.cfg.SessionCookieName())
-		if err == nil && cookie.Value != "" && s.store != nil {
-			user, loadErr := auth.LoadSessionUser(r.Context(), s.store, cookie.Value)
+		if token := s.readSessionCookie(r); token != "" && s.store != nil {
+			user, loadErr := auth.LoadSessionUser(r.Context(), s.store, token)
 			if loadErr == nil && user != nil {
 				r = r.WithContext(auth.SetUser(r.Context(), user))
 			}
