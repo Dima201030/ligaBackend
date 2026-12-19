@@ -34,6 +34,9 @@ import (
 //     Allowed only while no match has a recorded result (same lock as Generate).
 //   - ReassignGroups rebuilds group RR + playoff from explicit rosters. Same
 //     result lock as Generate: scored matches → ErrBracketLocked (no silent rebuild).
+//   - SyncGroupsWithConfirmedRoster updates an unlocked groups+playoff draw after
+//     the confirmed field changes (add / confirm / withdraw). Groups generated
+//     earlier otherwise keep the old snapshot.
 //   - Groups of 3 default to qualifying all three into the playoff (not top-2).
 var (
 	ErrTournamentNotFound = errors.New("tournament not found")
@@ -72,18 +75,18 @@ type ScoreInput struct {
 }
 
 type WalkoverInput struct {
-	MatchID     pgtype.UUID
-	WinnerSide  int16
-	Reason      string
-	Version     int32
-	ActorID     pgtype.UUID
+	MatchID    pgtype.UUID
+	WinnerSide int16
+	Reason     string
+	Version    int32
+	ActorID    pgtype.UUID
 }
 
 // RetireInput awards a win when the opponent retires mid-match.
 // Match is completed (full tournament points); Elo uses K × retire factor.
 type RetireInput struct {
 	MatchID    pgtype.UUID
-	WinnerSide int16 // side that did not retire
+	WinnerSide int16      // side that did not retire
 	Sets       []SetScore // optional partial score for display
 	Reason     string
 	Version    int32
@@ -431,7 +434,7 @@ func replaceBracketDraw(ctx context.Context, q *sqlc.Queries, tournamentID pgtyp
 			ID:               row.ID,
 			NextMatchID:      nextID,
 			NextSlot:         nextSlot,
-			LoserNextMatchID:  loserID,
+			LoserNextMatchID: loserID,
 			LoserNextSlot:    loserSlot,
 		}); err != nil {
 			return err
@@ -945,7 +948,7 @@ func finishMatch(ctx context.Context, store *db.Store, in finishParams) (FinishO
 			"winner_side":          in.WinnerSide,
 			"score":                in.ScoreText,
 			"version":              in.Version,
-			"tournament_went_live":  out.TournamentWentLive,
+			"tournament_went_live": out.TournamentWentLive,
 			"tournament_completed": out.TournamentCompleted,
 			"ratings_applied":      out.RatingsApplied,
 		})
