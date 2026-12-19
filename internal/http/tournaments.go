@@ -616,6 +616,12 @@ func (s *Server) handleOrganizerAddRegistration(w http.ResponseWriter, r *http.R
 		"status":        string(reg.Status),
 	})
 
+	if err := s.syncGroupsAfterRosterChange(r, tour.ID); err != nil {
+		log.Printf("sync groups after registration add: tournament=%s: %v", uuidString(tour.ID), err)
+		writeError(w, http.StatusInternalServerError, "internal", "Участник добавлен, но состав групп не обновился")
+		return
+	}
+
 	writeJSON(w, http.StatusCreated, map[string]any{"registration": registrationFromModel(reg)})
 }
 
@@ -693,6 +699,12 @@ func (s *Server) handleUpdateOrganizerRegistrationStatus(w http.ResponseWriter, 
 		"after":         string(reg.Status),
 	})
 
+	if err := s.syncGroupsAfterRosterChange(r, tour.ID); err != nil {
+		log.Printf("sync groups after registration status: tournament=%s: %v", uuidString(tour.ID), err)
+		writeError(w, http.StatusInternalServerError, "internal", "Статус заявки обновлён, но состав групп не обновился")
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationFromModel(reg)})
 }
 
@@ -748,6 +760,12 @@ func (s *Server) handleHardRemoveOrganizerRegistration(w http.ResponseWriter, r 
 	}
 	diff["looking_for_partner"] = before.LookingForPartner
 	s.insertAudit(r, "registration.remove", "registration", uuidString(before.ID), diff)
+
+	if err := s.syncGroupsAfterRosterChange(r, tour.ID); err != nil {
+		log.Printf("sync groups after registration remove: tournament=%s: %v", uuidString(tour.ID), err)
+		writeError(w, http.StatusInternalServerError, "internal", "Заявка удалена, но состав групп не обновился")
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
@@ -840,6 +858,12 @@ func (s *Server) handleUpdateOrganizerRegistrationPair(w http.ResponseWriter, r 
 		pairDiff["partner_id"] = uuidString(reg.PartnerID)
 	}
 	s.insertAudit(r, "registration.pair", "registration", uuidString(reg.ID), pairDiff)
+
+	if err := s.syncGroupsAfterRosterChange(r, tour.ID); err != nil {
+		log.Printf("sync groups after registration pair: tournament=%s: %v", uuidString(tour.ID), err)
+		writeError(w, http.StatusInternalServerError, "internal", "Пара обновлена, но состав групп не обновился")
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationFromModel(reg)})
 }
@@ -1306,6 +1330,12 @@ func (s *Server) handleCreateRegistration(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if err := s.syncGroupsAfterRosterChange(r, tour.ID); err != nil {
+		log.Printf("sync groups after self registration: tournament=%s: %v", uuidString(tour.ID), err)
+		writeError(w, http.StatusInternalServerError, "internal", "Заявка принята, но состав групп не обновился")
+		return
+	}
+
 	writeJSON(w, http.StatusCreated, map[string]any{"registration": registrationFromModel(reg)})
 }
 
@@ -1336,6 +1366,11 @@ func (s *Server) handleCancelRegistration(w http.ResponseWriter, r *http.Request
 		default:
 			writeError(w, http.StatusInternalServerError, "internal", "Не удалось отменить заявку")
 		}
+		return
+	}
+	if err := s.syncGroupsAfterRosterChange(r, tour.ID); err != nil {
+		log.Printf("sync groups after registration cancel: tournament=%s: %v", uuidString(tour.ID), err)
+		writeError(w, http.StatusInternalServerError, "internal", "Заявка отменена, но состав групп не обновился")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationFromModel(reg)})

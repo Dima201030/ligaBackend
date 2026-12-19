@@ -995,3 +995,14 @@ func (s *Server) loadPlayerBriefs(r *http.Request, sides []sqlc.MatchSide) (map[
 	}
 	return out, nil
 }
+
+// syncGroupsAfterRosterChange rebuilds an unlocked groups+playoff draw so the
+// group snapshot matches confirmed registrations after add/confirm/withdraw.
+func (s *Server) syncGroupsAfterRosterChange(r *http.Request, tournamentID pgtype.UUID) error {
+	var actorID pgtype.UUID
+	if actor := auth.UserFromContext(r.Context()); actor != nil {
+		actorID = actor.ID
+	}
+	_, err := matches.SyncGroupsWithConfirmedRoster(r.Context(), s.store, tournamentID, actorID)
+	return err
+}
