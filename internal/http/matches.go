@@ -42,6 +42,12 @@ type reassignGroupsRequest struct {
 	QualifiersPerGroup int        `json:"qualifiers_per_group"`
 }
 
+type assignPlayoffSlotRequest struct {
+	MatchID  string `json:"match_id"`
+	Side     int16  `json:"side"`
+	PlayerID string `json:"player_id"`
+}
+
 type scoreRequest struct {
 	Sets    json.RawMessage `json:"sets"`
 	Version int32           `json:"version"`
@@ -397,6 +403,78 @@ func (s *Server) handlePublishBracket(w http.ResponseWriter, r *http.Request) {
 			Format:      string(tour.Format),
 		},
 	})
+}
+
+// POST /tournaments/{id}/bracket/playoff-slot — organizer picks who plays an unplayed playoff slot.
+func (s *Server) handleAssignPlayoffSlot(w http.ResponseWriter, r *http.Request) {
+	actor := auth.UserFromContext(r.Context())
+	if actor == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
+		return
+	}
+	id, err := parseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Некорректный идентификатор")
+		return
+	}
+	if _, err := s.loadClubTournament(r, id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
+		return
+	}
+	var body assignPlayoffSlotRequest
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
+		return
+	}
+	matchID, err := parseUUID(strings.TrimSpace(body.MatchID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation", "Некорректный match_id")
+		return
+	}
+	var playerID pgtype.UUID
+	if strings.TrimSpace(body.PlayerID) != "" {
+		playerID, err = parseUUID(strings.TrimSpace(body.PlayerID))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "validation", "Некорректный player_id")
+			return
+		}
+	}
+
+	updated, err := matches.AssignPlayoffSlot(r.Context(), s.store, matches.PlayoffPickInput{
+		TournamentID: id,
+		MatchID:      matchID,
+		Side:         body.Side,
+		PlayerID:     playerID,
+		ActorID:      actor.ID,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, matches.ErrTournamentNotFound):
+			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+		case errors.Is(err, matches.ErrBracketMissing):
+			writeError(w, http.StatusConflict, "bracket_missing", "Сначала сгенерируйте сетку")
+		case errors.Is(err, matches.ErrMatchNotFound):
+			writeError(w, http.StatusNotFound, "not_found", "Матч не найден")
+		case errors.Is(err, matches.ErrInvalidSlot):
+			writeError(w, http.StatusBadRequest, "validation", "Можно выбрать игрока только для стороны плей-офф")
+		case errors.Is(err, matches.ErrPlayoffSlotLocked):
+			writeError(w, http.StatusConflict, "playoff_slot_locked", "Этот матч уже сыгран — состав не меняем")
+		case errors.Is(err, matches.ErrPlayerNotInTournament):
+			writeError(w, http.StatusBadRequest, "player_not_in_tournament", "Игрок не заявлен в этот турнир")
+		case errors.Is(err, matches.ErrTeamTournament):
+			writeError(w, http.StatusConflict, "team_tournament", "В командном турнире состав задаётся в парах встречи")
+		case errors.Is(err, matches.ErrSideIncomplete):
+			writeError(w, http.StatusConflict, "side_incomplete", "У матча нет обеих сторон")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось сохранить игрока")
+		}
+		return
+	}
+	s.writeBracketPayload(w, r, updated, true)
 }
 
 // POST /tournaments/{id}/bracket/sync-qualifiers — backfill A1/B1/… from finished groups.

@@ -1167,6 +1167,9 @@ func advanceSide(ctx context.Context, q *sqlc.Queries, nextMatchID pgtype.UUID, 
 		dest.Status == sqlc.MatchStatusDisqualified || dest.Status == sqlc.MatchStatusCancelled {
 		return ErrConflict
 	}
+	if sideManual(ctx, q, nextMatchID, nextSlot.Int16) {
+		return nil
+	}
 
 	label := from.Label
 	if from.PlayerID.Valid && (!label.Valid || label.String == "") {

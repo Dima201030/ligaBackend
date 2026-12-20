@@ -80,7 +80,8 @@ SET player_id = NULL,
     registration_id = NULL,
     seed = NULL,
     label = $3,
-    is_bye = false
+    is_bye = false,
+    manual = false
 WHERE match_id = $1 AND side = $2
 RETURNING id, match_id, side, player_id, partner_id, registration_id, seed, label, is_bye
 `

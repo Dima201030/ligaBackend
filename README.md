@@ -74,6 +74,7 @@ Compose поднимает `db` → `migrate` (goose up) → `api`.
 | POST | `/api/organizer/tournaments/{id}/bracket/generate` | Генерация из confirmed |
 | POST | `/api/organizer/tournaments/{id}/bracket/groups` | Пересборка групп (groups_playoff; до сыгранных матчей) |
 | POST | `/api/organizer/tournaments/{id}/bracket/publish` | Публикация сетки |
+| POST | `/api/organizer/tournaments/{id}/bracket/playoff-slot` | Ручной выбор игрока в несыгранный слот плей-офф |
 | GET | `/api/organizer/tournaments/{id}/matches` | Матчи турнира |
 | GET | `/api/organizer/tournaments/{id}/matches/sync` | Live poll матчей турнира (organizer+) |
 | GET | `/api/organizer/tournaments/{id}/matches/events` | Live SSE матчей турнира (organizer+) |
