@@ -1206,3 +1206,133 @@ func TestRoundRobinCompletesWhenAllMatchesClosed(t *testing.T) {
 		t.Fatalf("status=%s", got.Status)
 	}
 }
+
+func TestSubmitScoreWhenNextMatchAlreadyFinished(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	slug := fmt.Sprintf("ooo-%d", time.Now().UnixNano())
+	tour := createOpenTournament(t, store, slug, 8)
+	ids := confirmPlayers(t, store, tour.ID, 4, slug)
+
+	actor := createPlayer(t, store, fmt.Sprintf("org-%s@test.local", slug))
+	if _, _, err := matches.Generate(ctx, store, matches.GenerateInput{
+		TournamentID: tour.ID,
+		Seeding:      "seed",
+		ActorID:      actor,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := matches.Publish(ctx, store, tour.ID, actor); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := store.Queries.ListMatchesByTournament(ctx, tour.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var feeder *sqlc.Match
+	for i := range all {
+		m := all[i]
+		if m.Status != sqlc.MatchStatusScheduled || m.IsBye || !m.NextMatchID.Valid {
+			continue
+		}
+		sides, err := store.Queries.ListMatchSidesByMatchIDs(ctx, []pgtype.UUID{m.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := len(sides) == 2
+		for _, side := range sides {
+			if !side.PlayerID.Valid {
+				ready = false
+			}
+		}
+		if ready {
+			feeder = &all[i]
+			break
+		}
+	}
+	if feeder == nil {
+		t.Fatal("no playable feeder match")
+	}
+
+	dest, err := store.Queries.GetMatchByID(ctx, feeder.NextMatchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for side, playerID := range map[int16]pgtype.UUID{1: ids[0], 2: ids[1]} {
+		if _, err := store.Queries.UpdateMatchSidePlayers(ctx, sqlc.UpdateMatchSidePlayersParams{
+			MatchID:  dest.ID,
+			Side:     side,
+			PlayerID: playerID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dest, err = store.Queries.GetMatchByID(ctx, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := matches.SubmitScore(ctx, store, matches.ScoreInput{
+		MatchID: dest.ID,
+		Sets: []matches.SetScore{
+			{Side1: 6, Side2: 4},
+			{Side1: 6, Side2: 3},
+		},
+		Version: dest.Version,
+		ActorID: actor,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	destAfter, err := store.Queries.GetMatchByID(ctx, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destSidesBefore, err := store.Queries.ListMatchSidesByMatchIDs(ctx, []pgtype.UUID{dest.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	feederNow, err := store.Queries.GetMatchByID(ctx, feeder.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := matches.SubmitScore(ctx, store, matches.ScoreInput{
+		MatchID: feederNow.ID,
+		Sets: []matches.SetScore{
+			{Side1: 6, Side2: 2},
+			{Side1: 6, Side2: 1},
+		},
+		Version: feederNow.Version,
+		ActorID: actor,
+	})
+	if err != nil {
+		t.Fatalf("score on earlier match should save after next round is already played: %v", err)
+	}
+	if outcome.Match.Status != sqlc.MatchStatusCompleted {
+		t.Fatalf("feeder status=%s", outcome.Match.Status)
+	}
+
+	destNow, err := store.Queries.GetMatchByID(ctx, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if destNow.Status != destAfter.Status || destNow.ScoreText.String != destAfter.ScoreText.String {
+		t.Fatalf("next match changed: status %s→%s score %q→%q", destAfter.Status, destNow.Status, destAfter.ScoreText.String, destNow.ScoreText.String)
+	}
+	destSidesAfter, err := store.Queries.ListMatchSidesByMatchIDs(ctx, []pgtype.UUID{dest.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(destSidesBefore) != len(destSidesAfter) {
+		t.Fatal("next match sides changed")
+	}
+	beforeBySide := map[int16]string{}
+	for _, side := range destSidesBefore {
+		beforeBySide[side.Side] = uuidx.String(side.PlayerID)
+	}
+	for _, side := range destSidesAfter {
+		if beforeBySide[side.Side] != uuidx.String(side.PlayerID) {
+			t.Fatalf("next match side %d player changed", side.Side)
+		}
+	}
+}
