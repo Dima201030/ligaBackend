@@ -30,17 +30,19 @@ type rankingJSON struct {
 }
 
 type ratingEventJSON struct {
-	ID           string  `json:"id"`
-	Kind         string  `json:"kind"`
-	Discipline   string  `json:"discipline"`
-	PointsDelta  int32   `json:"points_delta"`
-	RatingDelta  float64 `json:"rating_delta"`
-	RatingAfter  float64 `json:"rating_after"`
-	PointsAfter  int32   `json:"points_after"`
-	Reason       string  `json:"reason"`
-	MatchID      *string `json:"match_id,omitempty"`
-	TournamentID *string `json:"tournament_id,omitempty"`
-	CreatedAt    string  `json:"created_at"`
+	ID              string  `json:"id"`
+	Kind            string  `json:"kind"`
+	Discipline      string  `json:"discipline"`
+	PointsDelta     int32   `json:"points_delta"`
+	RatingDelta     float64 `json:"rating_delta"`
+	RatingAfter     float64 `json:"rating_after"`
+	PointsAfter     int32   `json:"points_after"`
+	Reason          string  `json:"reason"`
+	MatchID         *string `json:"match_id,omitempty"`
+	TournamentID    *string `json:"tournament_id,omitempty"`
+	TournamentSlug  string  `json:"tournament_slug,omitempty"`
+	TournamentTitle string  `json:"tournament_title,omitempty"`
+	CreatedAt       string  `json:"created_at"`
 }
 
 func (s *Server) handleListRankings(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +143,8 @@ func (s *Server) handlePlayerRatingEvents(w http.ResponseWriter, r *http.Request
 		return
 	}
 	out := make([]ratingEventJSON, 0, len(rows))
+	tournaments := map[string]sqlc.Tournament{}
+	clubID := s.currentClubID(r)
 	for _, row := range rows {
 		item := ratingEventJSON{
 			ID:          uuidString(row.ID),
@@ -160,6 +164,19 @@ func (s *Server) handlePlayerRatingEvents(w http.ResponseWriter, r *http.Request
 		if row.TournamentID.Valid {
 			v := uuidString(row.TournamentID)
 			item.TournamentID = &v
+			tour, ok := tournaments[v]
+			if !ok {
+				loaded, err := s.store.Queries.GetTournamentByID(r.Context(), row.TournamentID)
+				if err == nil {
+					tournaments[v] = loaded
+					tour = loaded
+					ok = true
+				}
+			}
+			if ok && uuidEqual(tour.ClubID, clubID) && tour.Status != sqlc.TournamentStatusDraft {
+				item.TournamentSlug = tour.Slug
+				item.TournamentTitle = tour.Title
+			}
 		}
 		out = append(out, item)
 	}

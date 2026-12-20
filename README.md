@@ -88,6 +88,7 @@ Compose поднимает `db` → `migrate` (goose up) → `api`.
 | GET | `/api/players` | Публичный список игроков (`category`, `q`, `limit`, `offset`) |
 | GET | `/api/players/{slug}` | Публичный профиль |
 | GET | `/api/players/{slug}/rating-events` | История рейтинга |
+| GET | `/api/players/{slug}/matches` | Публичные матчи игрока |
 | GET | `/api/rankings` | Таблица (`season`, `category`; live или snapshot) |
 | GET | `/api/organizer/players` | Игроки для организатора |
 | PATCH | `/api/organizer/players/{id}` | Правка ФИО/профиля/категории/статуса |

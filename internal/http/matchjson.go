@@ -25,6 +25,7 @@ type matchJSON struct {
 	TournamentSlug   string          `json:"tournament_slug,omitempty"`
 	TournamentTitle  string          `json:"tournament_title,omitempty"`
 	TournamentType   string          `json:"tournament_type,omitempty"`
+	TournamentStatus string          `json:"tournament_status,omitempty"`
 	BracketKey       string          `json:"bracket_key"`
 	Stage            string          `json:"stage"`
 	RoundIndex       int32           `json:"round_index"`
