@@ -108,6 +108,9 @@ func syncGroupPlayoffQualifiers(ctx context.Context, q *sqlc.Queries, tournament
 		if !ok {
 			continue
 		}
+		if sideManual(ctx, q, side.MatchID, side.Side) {
+			continue
+		}
 		// Preserve the slot's qualifier seed (1…n) so later corrections can re-find it.
 		seed := side.Seed
 		if !seed.Valid {

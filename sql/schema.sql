@@ -470,6 +470,7 @@ CREATE TABLE match_sides (
     seed             INT,
     label            TEXT,
     is_bye           BOOLEAN NOT NULL DEFAULT false,
+    manual           BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT match_sides_match_side_uidx UNIQUE (match_id, side),
     CONSTRAINT match_sides_side_chk CHECK (side IN (1, 2)),
     CONSTRAINT match_sides_seed_chk CHECK (seed IS NULL OR seed >= 1)

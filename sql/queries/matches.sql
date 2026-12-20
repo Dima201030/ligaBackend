@@ -206,9 +206,39 @@ SET player_id = NULL,
     registration_id = NULL,
     seed = NULL,
     label = $3,
-    is_bye = false
+    is_bye = false,
+    manual = false
 WHERE match_id = $1 AND side = $2
 RETURNING *;
+
+-- name: GetMatchSideManual :one
+SELECT manual
+FROM match_sides
+WHERE match_id = $1 AND side = $2;
+
+-- name: SetMatchSideManual :exec
+UPDATE match_sides
+SET manual = $3
+WHERE match_id = $1 AND side = $2;
+
+-- name: TouchOpenMatch :exec
+UPDATE matches
+SET version = version + 1,
+    updated_at = now()
+WHERE id = $1
+  AND status IN ('scheduled', 'live', 'bye');
+
+-- name: ReopenByeMatch :exec
+UPDATE matches
+SET status = 'scheduled',
+    is_bye = false,
+    winner_side = NULL,
+    version = version + 1,
+    updated_at = now()
+WHERE id = $1
+  AND status = 'bye'
+  AND score_text IS NULL
+  AND score_sets IS NULL;
 
 -- name: CountFinishedMatchSidesForRegistration :one
 SELECT COUNT(*)::int AS count
