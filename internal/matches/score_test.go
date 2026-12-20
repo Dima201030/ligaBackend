@@ -156,3 +156,51 @@ func TestValidateScoreFullSetStillRejectsShortWithoutTarget(t *testing.T) {
 		t.Fatal("expected error for short set under full-set rules")
 	}
 }
+
+func TestValidateScoreRejectsSixFiveByDefault(t *testing.T) {
+	for _, set := range []matches.SetScore{{Side1: 6, Side2: 5}, {Side1: 5, Side2: 6}} {
+		if _, _, err := matches.ValidateAndDecideWinner([]matches.SetScore{set}); err == nil {
+			t.Fatalf("expected error for %d:%d under full-set rules", set.Side1, set.Side2)
+		}
+	}
+}
+
+func TestValidateScoreAcceptsSixFiveWhenAllowed(t *testing.T) {
+	rules := matches.ScoreRules{AllowSixFive: true}
+	winner, text, err := matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 6, Side2: 5}},
+		rules,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner != 1 || text != "6:5" {
+		t.Fatalf("winner=%d text=%q", winner, text)
+	}
+	winner, text, err = matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 5, Side2: 6}},
+		rules,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner != 2 || text != "5:6" {
+		t.Fatalf("winner=%d text=%q", winner, text)
+	}
+	if _, _, err := matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 5, Side2: 5}},
+		rules,
+	); err == nil {
+		t.Fatal("expected error for unfinished 5:5")
+	}
+	winner, text, err = matches.ValidateAndDecideWinnerWithRules(
+		[]matches.SetScore{{Side1: 7, Side2: 5}},
+		rules,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner != 1 || text != "7:5" {
+		t.Fatalf("winner=%d text=%q", winner, text)
+	}
+}

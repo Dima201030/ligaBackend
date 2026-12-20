@@ -696,11 +696,29 @@ type FinishOutcome struct {
 	BracketPublished    bool
 }
 
+// matchAllowsSixFive reports whether this match belongs to a groups+playoff draw.
+// Those tournaments may record a tiebreak from 5:5 as 6:5 or 5:6.
+func matchAllowsSixFive(ctx context.Context, store *db.Store, matchID pgtype.UUID) (bool, error) {
+	match, err := store.Queries.GetMatchByID(ctx, matchID)
+	if err != nil {
+		return false, err
+	}
+	tour, err := store.Queries.GetTournamentByID(ctx, match.TournamentID)
+	if err != nil {
+		return false, err
+	}
+	return tour.Format == sqlc.TournamentFormatGroupsPlayoff, nil
+}
+
 // SubmitScore records a set score and advances the winner (and loser to 3rd place if wired).
 // First finished match promotes pending tournaments to live. Championship final
 // (or last round-robin match) sets completed and awards tournament points.
 func SubmitScore(ctx context.Context, store *db.Store, in ScoreInput) (FinishOutcome, error) {
-	winner, text, err := ValidateAndDecideWinnerWithRules(in.Sets, ScoreRules{GameTarget: in.GameTarget})
+	rules := ScoreRules{GameTarget: in.GameTarget}
+	if allow, err := matchAllowsSixFive(ctx, store, in.MatchID); err == nil && allow {
+		rules.AllowSixFive = true
+	}
+	winner, text, err := ValidateAndDecideWinnerWithRules(in.Sets, rules)
 	if err != nil {
 		return FinishOutcome{}, err
 	}

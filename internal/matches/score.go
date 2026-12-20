@@ -24,6 +24,9 @@ type ScoreRules struct {
 	// N > 0 accepts first-to-N and any completed set that overshoots N
 	// (e.g. regulation to 4 still accepts 6:4 if players kept going).
 	GameTarget int
+	// AllowSixFive accepts 6:5 and 5:6 as a finished set.
+	// Groups + playoff uses this when a tiebreak from 5:5 is written that way.
+	AllowSixFive bool
 }
 
 // ValidateAndDecideWinner checks set scores under full-set rules and returns
@@ -57,7 +60,7 @@ func ValidateAndDecideWinnerWithRules(sets []SetScore, rules ScoreRules) (winner
 		}
 		// Match TB: deciding 3rd set, or the only set when it is a super TB (to 10).
 		allowMatchTB := i == 2 || (len(sets) == 1 && (set.Side1 >= 10 || set.Side2 >= 10))
-		if !validSet(set, allowMatchTB, rules.GameTarget) {
+		if !validSet(set, allowMatchTB, rules) {
 			return 0, "", fmt.Errorf("%w: некорректный сет %d (%d:%d)", ErrInvalidScore, i+1, set.Side1, set.Side2)
 		}
 		if set.Side1 > set.Side2 {
@@ -101,13 +104,16 @@ func ValidateAndDecideWinnerWithRules(sets []SetScore, rules ScoreRules) (winner
 	return winner, strings.Join(parts, ", "), nil
 }
 
-func validSet(set SetScore, allowMatchTB bool, gameTarget int) bool {
+func validSet(set SetScore, allowMatchTB bool, rules ScoreRules) bool {
 	if validFullSet(set, allowMatchTB) {
+		return true
+	}
+	if rules.AllowSixFive && validSixFiveSet(set) {
 		return true
 	}
 	// Short-set regulation: first to N. Overshoot past N is also accepted
 	// when the winner is clear (players kept scoring after the target).
-	if gameTarget <= 0 {
+	if rules.GameTarget <= 0 {
 		return false
 	}
 	a, b := set.Side1, set.Side2
@@ -118,7 +124,11 @@ func validSet(set SetScore, allowMatchTB bool, gameTarget int) bool {
 	if b > a {
 		hi = b
 	}
-	return hi >= gameTarget
+	return hi >= rules.GameTarget
+}
+
+func validSixFiveSet(set SetScore) bool {
+	return (set.Side1 == 6 && set.Side2 == 5) || (set.Side1 == 5 && set.Side2 == 6)
 }
 
 func validFullSet(set SetScore, allowMatchTB bool) bool {
