@@ -1163,9 +1163,12 @@ func advanceSide(ctx context.Context, q *sqlc.Queries, nextMatchID pgtype.UUID, 
 		}
 		return err
 	}
+	// Later rounds can already be finished when the organizer filled those
+	// slots by hand and played them first. Keep that result and still save
+	// the earlier match instead of failing the score with a conflict.
 	if dest.Status == sqlc.MatchStatusCompleted || dest.Status == sqlc.MatchStatusWalkover ||
 		dest.Status == sqlc.MatchStatusDisqualified || dest.Status == sqlc.MatchStatusCancelled {
-		return ErrConflict
+		return nil
 	}
 	if sideManual(ctx, q, nextMatchID, nextSlot.Int16) {
 		return nil
