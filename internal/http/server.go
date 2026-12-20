@@ -115,6 +115,7 @@ func NewWithOptions(opts Options) *Server {
 	s.router.Get("/api/players", s.handleListPublicPlayers)
 	s.router.Get("/api/players/{slug}", s.handleGetPublicPlayer)
 	s.router.Get("/api/players/{slug}/rating-events", s.handlePlayerRatingEvents)
+	s.router.Get("/api/players/{slug}/matches", s.handlePublicPlayerMatches)
 	s.router.Get("/api/rankings", s.handleListRankings)
 
 	s.router.Get("/api/news", s.handleListPublicNews)

@@ -84,6 +84,60 @@ func (s *Server) handleGetPublicPlayer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"player": publicPlayerDetail(row)})
 }
 
+func (s *Server) handlePublicPlayerMatches(w http.ResponseWriter, r *http.Request) {
+	slug := strings.TrimSpace(chi.URLParam(r, "slug"))
+	player, err := s.store.Queries.GetPublicPlayerBySlug(r.Context(), sqlc.GetPublicPlayerBySlugParams{ClubID: s.currentClubID(r), Slug: slug})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Игрок не найден")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить матчи")
+		return
+	}
+	ids, err := s.store.Queries.ListMatchIDsByPlayer(r.Context(), player.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить матчи")
+		return
+	}
+	loaded, err := s.loadMatchesByIDs(r, ids)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить матчи")
+		return
+	}
+	clubID := s.currentClubID(r)
+	tournaments := map[string]sqlc.Tournament{}
+	out := make([]matchJSON, 0, len(loaded))
+	for _, match := range loaded {
+		tourID, err := parseUUID(match.TournamentID)
+		if err != nil {
+			continue
+		}
+		key := match.TournamentID
+		tour, ok := tournaments[key]
+		if !ok {
+			loadedTour, err := s.store.Queries.GetTournamentByID(r.Context(), tourID)
+			if err != nil {
+				continue
+			}
+			tournaments[key] = loadedTour
+			tour = loadedTour
+		}
+		if !uuidEqual(tour.ClubID, clubID) || tour.Status == sqlc.TournamentStatusDraft {
+			continue
+		}
+		if tour.BracketStatus != sqlc.BracketStatusPublished {
+			continue
+		}
+		match.TournamentSlug = tour.Slug
+		match.TournamentTitle = tour.Title
+		match.TournamentType = string(tour.Type)
+		match.TournamentStatus = string(tour.Status)
+		out = append(out, match)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"matches": out})
+}
+
 func (s *Server) handleListOrganizerPlayers(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	category := strings.TrimSpace(r.URL.Query().Get("category"))
