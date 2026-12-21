@@ -737,11 +737,15 @@ func (q *Queries) ListTeamPlayerIDsWithPlayedMatches(ctx context.Context, tourna
 }
 
 const listTournamentPointEventsInWindow = `-- name: ListTournamentPointEventsInWindow :many
+-- Points follow the player's profile club. Tournament club is ignored so a
+-- nightly recalc of another club cannot drop results the player earned elsewhere.
+-- Events whose tournament was deleted stay out, same as the previous window query.
 SELECT e.player_id, e.points_delta, e.tournament_id, e.discipline, e.created_at
 FROM rating_events e
+JOIN profiles p ON p.user_id = e.player_id
 JOIN tournaments t ON t.id = e.tournament_id
 WHERE e.kind = 'tournament'
-  AND t.club_id = $1
+  AND p.club_id = $1
   AND e.created_at >= $2
 ORDER BY e.player_id, e.points_delta DESC
 `

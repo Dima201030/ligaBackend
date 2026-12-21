@@ -15,12 +15,12 @@ import (
 
 // NightlyResult is the outcome of one nightly pass.
 type NightlyResult struct {
-	Season       int32
-	Skipped      bool
-	SkipReason   string
+	Season        int32
+	Skipped       bool
+	SkipReason    string
 	PointsUpdated int
-	SnapshotAt   time.Time
-	Players      int
+	SnapshotAt    time.Time
+	Players       int
 }
 
 // NightlyOptions configures the ranking night job.
@@ -104,6 +104,8 @@ func RunNightly(ctx context.Context, store *db.Store, opts NightlyOptions) (Nigh
 
 // RecalcPointsFromWindow sets profile singles/doubles/points from best tournament results
 // in the config window (best BestSingles singles + best BestDoubles doubles).
+// Only profiles of clubID are updated. Their points include tournament results from
+// every club, so a recalc of another club cannot wipe those totals.
 func RecalcPointsFromWindow(ctx context.Context, store *db.Store, clubID pgtype.UUID, season int32, now time.Time) (int, error) {
 	_, coeffs, err := loadConfig(ctx, store.Queries, clubID, season)
 	if err != nil {
