@@ -22,10 +22,36 @@ func RevertTournamentPointsTx(ctx context.Context, q *sqlc.Queries, tour sqlc.To
 	if len(players) == 0 {
 		return nil
 	}
-	return recalcPlayersPointsTx(ctx, q, tour.ClubID, tour.Season, players, time.Now())
+	return recalcPlayersPointsTx(ctx, q, tour.Season, players, time.Now())
 }
 
 func recalcPlayersPointsTx(
+	ctx context.Context,
+	q *sqlc.Queries,
+	season int32,
+	players []pgtype.UUID,
+	now time.Time,
+) error {
+	byClub := map[string][]pgtype.UUID{}
+	clubIDs := map[string]pgtype.UUID{}
+	for _, playerID := range players {
+		prof, err := q.GetProfileByUserID(ctx, playerID)
+		if err != nil {
+			return err
+		}
+		key := uuidString(prof.ClubID)
+		byClub[key] = append(byClub[key], playerID)
+		clubIDs[key] = prof.ClubID
+	}
+	for key, ids := range byClub {
+		if err := recalcClubPlayersPointsTx(ctx, q, clubIDs[key], season, ids, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func recalcClubPlayersPointsTx(
 	ctx context.Context,
 	q *sqlc.Queries,
 	clubID pgtype.UUID,
