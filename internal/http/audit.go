@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 
 	"github.com/Dima201030/ligaBackend/internal/auth"
@@ -31,7 +32,7 @@ func (s *Server) insertAudit(r *http.Request, action, entity, entityID string, d
 	if entityID != "" {
 		entityIDText = pgtype.Text{String: entityID, Valid: true}
 	}
-	_, _ = s.store.Queries.InsertAuditLog(r.Context(), sqlc.InsertAuditLogParams{
+	if _, err := s.store.Queries.InsertAuditLog(r.Context(), sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,
 		Action:    action,
 		Entity:    entity,
@@ -39,7 +40,9 @@ func (s *Server) insertAudit(r *http.Request, action, entity, entityID string, d
 		Diff:      raw,
 		Ip:        auth.ClientIPAddr(r),
 		UserAgent: auth.TextOrNull(r.UserAgent()),
-	})
+	}); err != nil {
+		log.Printf("audit insert %s %s: %v", action, entity, err)
+	}
 }
 
 func (s *Server) handleListOrganizerAuditLogs(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +53,7 @@ func (s *Server) handleListOrganizerAuditLogs(w http.ResponseWriter, r *http.Req
 
 	total, err := s.store.Queries.CountClubOrganizerAuditLogs(r.Context(), clubIDStr)
 	if err != nil {
+		log.Printf("audit count: %v", err)
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить журнал")
 		return
 	}
@@ -59,6 +63,7 @@ func (s *Server) handleListOrganizerAuditLogs(w http.ResponseWriter, r *http.Req
 		OffsetCount: int32(offset),
 	})
 	if err != nil {
+		log.Printf("audit list: %v", err)
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить журнал")
 		return
 	}

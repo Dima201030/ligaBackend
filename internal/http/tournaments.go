@@ -1066,7 +1066,10 @@ func (s *Server) handleCreateTournament(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	diff, _ := json.Marshal(map[string]any{"after": map[string]any{"slug": tour.Slug, "title": tour.Title, "status": tour.Status}})
+	diff, _ := json.Marshal(map[string]any{
+		"club_id": uuidString(tour.ClubID),
+		"after":   map[string]any{"slug": tour.Slug, "title": tour.Title, "status": tour.Status},
+	})
 	_, err = q.InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,
 		Action:    "tournament.create",
@@ -1223,8 +1226,9 @@ func (s *Server) handleUpdateTournament(w http.ResponseWriter, r *http.Request) 
 	}
 
 	diff, _ := json.Marshal(map[string]any{
-		"before": map[string]any{"status": before.Status, "title": before.Title},
-		"after":  map[string]any{"status": tour.Status, "title": tour.Title},
+		"club_id": uuidString(tour.ClubID),
+		"before":  map[string]any{"status": before.Status, "title": before.Title},
+		"after":   map[string]any{"status": tour.Status, "title": tour.Title},
 	})
 	_, err = q.InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,

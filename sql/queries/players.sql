@@ -248,6 +248,43 @@ WHERE p.club_id = sqlc.arg(club_id)
 ORDER BY u.created_at DESC
 LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
 
+-- name: ListAllOrganizerPlayers :many
+-- Platform player desk: every active/blocked profile, not one club.
+SELECT
+    u.id,
+    u.email,
+    u.first_name,
+    u.last_name,
+    u.role,
+    u.status AS user_status,
+    p.slug,
+    p.level,
+    p.gender,
+    p.city,
+    p.bio,
+    p.avatar_url,
+    p.player_status,
+    p.birth_date,
+    p.verification_status,
+    p.verified_at,
+    p.rating,
+    p.points,
+    p.singles_points,
+    p.doubles_points,
+    p.matches_played,
+    p.wins,
+    p.losses,
+    p.phone,
+    p.created_at,
+    p.updated_at
+FROM profiles p
+JOIN users u ON u.id = p.user_id
+WHERE p.player_status IN ('active', 'blocked')
+  AND (sqlc.narg(user_status)::text IS NULL OR u.status = sqlc.narg(user_status)::user_status)
+  AND (sqlc.narg(category)::text IS NULL OR p.level = sqlc.narg(category))
+ORDER BY u.created_at DESC
+LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
+
 -- name: FindClubPlayerIdentityMatches :many
 -- Duplicate guard for placeholder create: same club, FIO and/or phone digits.
 -- phone_digits is the last 10 digits (or NULL to skip phone match).

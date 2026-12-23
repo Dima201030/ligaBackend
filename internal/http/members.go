@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -424,7 +425,7 @@ func (s *Server) auditMemberRoleChange(r *http.Request, targetUserID pgtype.UUID
 		"role":    role,
 		"status":  status,
 	})
-	_, _ = s.store.Queries.InsertAuditLog(r.Context(), sqlc.InsertAuditLogParams{
+	if _, err := s.store.Queries.InsertAuditLog(r.Context(), sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,
 		Action:    action,
 		Entity:    "club_membership",
@@ -432,7 +433,9 @@ func (s *Server) auditMemberRoleChange(r *http.Request, targetUserID pgtype.UUID
 		Diff:      diff,
 		Ip:        auth.ClientIPAddr(r),
 		UserAgent: auth.TextOrNull(r.UserAgent()),
-	})
+	}); err != nil {
+		log.Printf("audit insert %s: %v", action, err)
+	}
 }
 
 var errLastOwner = errors.New("last owner")

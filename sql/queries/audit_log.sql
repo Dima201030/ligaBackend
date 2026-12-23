@@ -4,9 +4,10 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id, actor_id, action, entity, entity_id, diff, ip, user_agent, created_at;
 
 -- name: ListClubOrganizerAuditLogs :many
--- Owner journal of organizer mutations for one club.
--- Scoped via diff.club_id or tournament/match entity ownership.
--- Excludes actors who are active owners of this club (focus: organizers).
+-- Journal of recorded actions for one club.
+-- club_id is compared as uuid: passing text made the journal fail with uuid = text.
+-- Older rows may omit diff.club_id; those are matched through the tournament,
+-- match, player profile, or a deleted tournament whose actor belongs to the club.
 SELECT
     a.id,
     a.actor_id,
@@ -23,28 +24,13 @@ SELECT
 FROM audit_log a
 LEFT JOIN users u ON u.id = a.actor_id
 WHERE (
-    a.action LIKE 'tournament.%'
-    OR a.action LIKE 'bracket.%'
-    OR a.action LIKE 'match.%'
-    OR a.action LIKE 'application.%'
-    OR a.action LIKE 'player.%'
-    OR a.action LIKE 'membership.%'
-    OR a.action LIKE 'registration.%'
-    OR a.action LIKE 'rating.%'
-    OR a.action LIKE 'news.%'
-    OR a.action LIKE 'event.%'
-    OR a.action LIKE 'page.%'
-    OR a.action LIKE 'club.%'
-    OR a.action LIKE 'court.%'
-)
-AND (
     (a.diff->>'club_id') = sqlc.arg(club_id)::text
     OR (
         a.entity = 'tournament'
         AND EXISTS (
             SELECT 1 FROM tournaments t
             WHERE t.id::text = a.entity_id
-              AND t.club_id = sqlc.arg(club_id)
+              AND t.club_id = sqlc.arg(club_id)::uuid
         )
     )
     OR (
@@ -54,16 +40,36 @@ AND (
             FROM matches m
             JOIN tournaments t ON t.id = m.tournament_id
             WHERE m.id::text = a.entity_id
-              AND t.club_id = sqlc.arg(club_id)
+              AND t.club_id = sqlc.arg(club_id)::uuid
         )
     )
-)
-AND NOT EXISTS (
-    SELECT 1 FROM club_memberships om
-    WHERE om.user_id = a.actor_id
-      AND om.club_id = sqlc.arg(club_id)
-      AND om.role = 'owner'
-      AND om.status = 'active'
+    OR (
+        a.entity = 'club'
+        AND a.entity_id = sqlc.arg(club_id)::text
+    )
+    OR (
+        COALESCE(a.diff->>'club_id', '') = ''
+        AND a.entity = 'user'
+        AND EXISTS (
+            SELECT 1 FROM profiles p
+            WHERE p.user_id::text = a.entity_id
+              AND p.club_id = sqlc.arg(club_id)::uuid
+        )
+    )
+    OR (
+        COALESCE(a.diff->>'club_id', '') = ''
+        AND a.entity = 'tournament'
+        AND NOT EXISTS (
+            SELECT 1 FROM tournaments t
+            WHERE t.id::text = a.entity_id
+        )
+        AND EXISTS (
+            SELECT 1 FROM club_memberships m
+            WHERE m.user_id = a.actor_id
+              AND m.club_id = sqlc.arg(club_id)::uuid
+              AND m.status = 'active'
+        )
+    )
 )
 ORDER BY a.created_at DESC, a.id DESC
 LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
@@ -72,28 +78,13 @@ LIMIT sqlc.arg(limit_count) OFFSET sqlc.arg(offset_count);
 SELECT COUNT(*)::bigint AS count
 FROM audit_log a
 WHERE (
-    a.action LIKE 'tournament.%'
-    OR a.action LIKE 'bracket.%'
-    OR a.action LIKE 'match.%'
-    OR a.action LIKE 'application.%'
-    OR a.action LIKE 'player.%'
-    OR a.action LIKE 'membership.%'
-    OR a.action LIKE 'registration.%'
-    OR a.action LIKE 'rating.%'
-    OR a.action LIKE 'news.%'
-    OR a.action LIKE 'event.%'
-    OR a.action LIKE 'page.%'
-    OR a.action LIKE 'club.%'
-    OR a.action LIKE 'court.%'
-)
-AND (
     (a.diff->>'club_id') = sqlc.arg(club_id)::text
     OR (
         a.entity = 'tournament'
         AND EXISTS (
             SELECT 1 FROM tournaments t
             WHERE t.id::text = a.entity_id
-              AND t.club_id = sqlc.arg(club_id)
+              AND t.club_id = sqlc.arg(club_id)::uuid
         )
     )
     OR (
@@ -103,14 +94,34 @@ AND (
             FROM matches m
             JOIN tournaments t ON t.id = m.tournament_id
             WHERE m.id::text = a.entity_id
-              AND t.club_id = sqlc.arg(club_id)
+              AND t.club_id = sqlc.arg(club_id)::uuid
         )
     )
-)
-AND NOT EXISTS (
-    SELECT 1 FROM club_memberships om
-    WHERE om.user_id = a.actor_id
-      AND om.club_id = sqlc.arg(club_id)
-      AND om.role = 'owner'
-      AND om.status = 'active'
+    OR (
+        a.entity = 'club'
+        AND a.entity_id = sqlc.arg(club_id)::text
+    )
+    OR (
+        COALESCE(a.diff->>'club_id', '') = ''
+        AND a.entity = 'user'
+        AND EXISTS (
+            SELECT 1 FROM profiles p
+            WHERE p.user_id::text = a.entity_id
+              AND p.club_id = sqlc.arg(club_id)::uuid
+        )
+    )
+    OR (
+        COALESCE(a.diff->>'club_id', '') = ''
+        AND a.entity = 'tournament'
+        AND NOT EXISTS (
+            SELECT 1 FROM tournaments t
+            WHERE t.id::text = a.entity_id
+        )
+        AND EXISTS (
+            SELECT 1 FROM club_memberships m
+            WHERE m.user_id = a.actor_id
+              AND m.club_id = sqlc.arg(club_id)::uuid
+              AND m.status = 'active'
+        )
+    )
 );

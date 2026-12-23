@@ -65,6 +65,9 @@ func TestOrganizerAuditLogsAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.Pool.Exec(ctx, `UPDATE profiles SET club_id=$1 WHERE user_id=$2`, club.ID, org.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	clubIDStr := uuidString(club.ID)
 	if _, err := store.Queries.InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
@@ -82,6 +85,15 @@ func TestOrganizerAuditLogsAccess(t *testing.T) {
 		Entity:   "club",
 		EntityID: pgtype.Text{String: clubIDStr, Valid: true},
 		Diff:     []byte(`{"club_id":"` + clubIDStr + `","name":"x"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Queries.InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
+		ActorID:  org.ID,
+		Action:   "player.placeholder_create",
+		Entity:   "user",
+		EntityID: pgtype.Text{String: uuidString(org.ID), Valid: true},
+		Diff:     []byte(`{"first_name":"Acc"}`),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,15 +154,20 @@ func TestOrganizerAuditLogsAccess(t *testing.T) {
 	if !ok {
 		t.Fatalf("items missing: %v", body)
 	}
-	if len(items) != 1 {
-		t.Fatalf("want 1 organizer item (owner self excluded), got %d: %v", len(items), items)
+	if len(items) != 3 {
+		t.Fatalf("want 3 journal items, got %d: %v", len(items), items)
 	}
-	first, _ := items[0].(map[string]any)
-	if first["action"] != "player.update" {
-		t.Fatalf("action=%v", first["action"])
+	actions := map[string]bool{}
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		action, _ := item["action"].(string)
+		actions[action] = true
+	}
+	if !actions["player.update"] || !actions["club.update"] || !actions["player.placeholder_create"] {
+		t.Fatalf("actions=%v", actions)
 	}
 	total, _ := body["total"].(float64)
-	if int(total) != 1 {
+	if int(total) != 3 {
 		t.Fatalf("total=%v", body["total"])
 	}
 }

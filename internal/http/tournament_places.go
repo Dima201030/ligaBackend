@@ -311,7 +311,7 @@ func (s *Server) handleSetTournamentPlaces(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	diff, _ := json.Marshal(map[string]any{"places": places})
+	diff, _ := json.Marshal(map[string]any{"club_id": uuidString(clubID), "places": places})
 	if _, err := s.store.Queries.WithTx(tx).InsertAuditLog(r.Context(), sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,
 		Action:    "tournament.places",

@@ -131,7 +131,7 @@ func (s *Server) handleSetTournamentVisibility(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	diff, _ := json.Marshal(map[string]any{"title": title, "hidden": *req.Hidden})
+	diff, _ := json.Marshal(map[string]any{"club_id": uuidString(clubID), "title": title, "hidden": *req.Hidden})
 	if _, err := s.store.Queries.WithTx(tx).InsertAuditLog(r.Context(), sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,
 		Action:    "tournament.visibility",
@@ -194,7 +194,7 @@ func (s *Server) handleDeleteTournament(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	diff, _ := json.Marshal(map[string]any{"title": title, "slug": slug})
+	diff, _ := json.Marshal(map[string]any{"club_id": uuidString(clubID), "title": title, "slug": slug})
 	if _, err := s.store.Queries.WithTx(tx).InsertAuditLog(r.Context(), sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,
 		Action:    "tournament.delete",
