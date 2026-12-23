@@ -62,7 +62,16 @@ func (s *Server) handleGetOrganizerClub(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить клуб")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"club": organizerClubFromRow(row)})
+	club := organizerClubFromRow(row)
+	if ok, capErr := s.actorHasCap(r, "secrets"); capErr == nil && ok {
+		club.Settings = json.RawMessage(row.Settings)
+		if len(club.Settings) == 0 {
+			club.Settings = json.RawMessage(`{}`)
+		}
+	} else if ready, _ := s.actorUsesCapabilityModel(r); !ready && s.actorIsSuperadmin(r) {
+		club.Settings = json.RawMessage(row.Settings)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"club": club})
 }
 
 type patchClubRequest struct {

@@ -133,7 +133,7 @@ func (q *Queries) DeleteRegistration(ctx context.Context, id pgtype.UUID) error 
 
 const getApprovedUserByID = `-- name: GetApprovedUserByID :one
 SELECT id, email, password_hash, first_name, last_name, role, status,
-       email_verified_at, created_at, updated_at
+       email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 FROM users
 WHERE id = $1 AND status = 'approved'
 `
@@ -150,6 +150,8 @@ func (q *Queries) GetApprovedUserByID(ctx context.Context, id pgtype.UUID) (User
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

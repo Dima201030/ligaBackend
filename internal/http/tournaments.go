@@ -224,6 +224,20 @@ func organizerPlatformRowToTournament(row sqlc.ListOrganizerTournamentsPlatformR
 	}
 }
 
+func organizerActiveMemberRowToTournament(row sqlc.ListOrganizerTournamentsForActiveMemberRow) sqlc.Tournament {
+	return sqlc.Tournament{
+		ID: row.ID, ClubID: row.ClubID, Slug: row.Slug, Title: row.Title, Description: row.Description,
+		Type: row.Type, Category: row.Category, Surface: row.Surface, Format: row.Format, Status: row.Status,
+		StartsAt: row.StartsAt, EndsAt: row.EndsAt, RegistrationOpensAt: row.RegistrationOpensAt,
+		RegistrationClosesAt: row.RegistrationClosesAt, VenueName: row.VenueName, VenueAddress: row.VenueAddress,
+		VenueCourts: row.VenueCourts, VenueSurface: row.VenueSurface, EntryFee: row.EntryFee,
+		MaxParticipants: row.MaxParticipants, CoverUrl: row.CoverUrl, CoverFileID: row.CoverFileID,
+		Season: row.Season, TeamConfig: row.TeamConfig, CreatedBy: row.CreatedBy, BracketStatus: row.BracketStatus,
+		BracketPublishedAt: row.BracketPublishedAt, BracketVersion: row.BracketVersion,
+		BracketThirdPlace: row.BracketThirdPlace, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}
+}
+
 func organizerMemberRowToTournament(row sqlc.ListOrganizerTournamentsForMemberRow) sqlc.Tournament {
 	return sqlc.Tournament{
 		ID: row.ID, ClubID: row.ClubID, Slug: row.Slug, Title: row.Title, Description: row.Description,
@@ -349,7 +363,7 @@ func (s *Server) handleGetPublicTournament(w http.ResponseWriter, r *http.Reques
 	hidden, _ := s.isTournamentHidden(r.Context(), tour.ClubID, tour.ID)
 	if tour.Status == sqlc.TournamentStatusDraft || hidden {
 		user := auth.UserFromContext(r.Context())
-		if user == nil || !auth.IsOrganizerOrAbove(user.Role) {
+		if user == nil || !s.requestIsOrganizer(r) {
 			writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
 			return
 		}
@@ -396,7 +410,12 @@ func (s *Server) handleListOrganizerTournaments(w http.ResponseWriter, r *http.R
 	}
 	var listedRows []listed
 
-	if auth.IsOrganizerOrAbove(actor.Role) {
+	ready, _ := s.actorUsesCapabilityModel(r)
+	anyClub := false
+	if ready {
+		anyClub, _ = s.actorHasCap(r, "any_club")
+	}
+	if (!ready && auth.IsOrganizerOrAbove(actor.Role)) || anyClub {
 		rows, err := s.store.Queries.ListOrganizerTournamentsPlatform(r.Context())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турниры")
@@ -406,6 +425,18 @@ func (s *Server) handleListOrganizerTournaments(w http.ResponseWriter, r *http.R
 		for _, row := range rows {
 			listedRows = append(listedRows, listed{
 				tour: organizerPlatformRowToTournament(row), clubSlug: row.ClubSlug, clubName: row.ClubName,
+			})
+		}
+	} else if ready {
+		rows, err := s.store.Queries.ListOrganizerTournamentsForActiveMember(r.Context(), actor.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турниры")
+			return
+		}
+		listedRows = make([]listed, 0, len(rows))
+		for _, row := range rows {
+			listedRows = append(listedRows, listed{
+				tour: organizerActiveMemberRowToTournament(row), clubSlug: row.ClubSlug, clubName: row.ClubName,
 			})
 		}
 	} else {

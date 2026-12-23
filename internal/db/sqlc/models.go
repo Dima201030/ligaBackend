@@ -1193,16 +1193,18 @@ type TournamentRuleVersion struct {
 }
 
 type User struct {
-	ID              pgtype.UUID
-	Email           pgtype.Text
-	PasswordHash    string
-	FirstName       string
-	LastName        string
-	Role            UserRole
-	Status          UserStatus
-	EmailVerifiedAt pgtype.Timestamptz
-	CreatedAt       pgtype.Timestamptz
-	UpdatedAt       pgtype.Timestamptz
+	ID                pgtype.UUID
+	Email             pgtype.Text
+	PasswordHash      string
+	FirstName         string
+	LastName          string
+	Role              UserRole
+	Status            UserStatus
+	EmailVerifiedAt   pgtype.Timestamptz
+	Capabilities      []string
+	CapabilitiesReady bool
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
 }
 
 type UserConsent struct {

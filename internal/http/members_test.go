@@ -93,8 +93,8 @@ func TestClubMembersInviteListAndPatch(t *testing.T) {
 		t.Fatalf("list=%d body=%s", listRec.Code, listRec.Body.String())
 	}
 
-	// invite player as organizer role
-	body, _ := json.Marshal(map[string]string{"email": playerEmail, "role": "organizer", "status": "invited"})
+	// invite player as club member; access is granted later by capability toggles
+	body, _ := json.Marshal(map[string]string{"email": playerEmail, "role": "player", "status": "invited"})
 	addReq := httptest.NewRequest(http.MethodPost, "/api/organizer/members", bytes.NewReader(body))
 	addReq.Header.Set("Content-Type", "application/json")
 	addReq.Header.Set("X-Club-Slug", clubSlug)
@@ -112,7 +112,7 @@ func TestClubMembersInviteListAndPatch(t *testing.T) {
 	if err := json.Unmarshal(addRec.Body.Bytes(), &added); err != nil {
 		t.Fatal(err)
 	}
-	if added.Member["status"] != "invited" || added.Member["role"] != "organizer" {
+	if added.Member["status"] != "invited" || added.Member["role"] != "player" {
 		t.Fatalf("member=%v", added.Member)
 	}
 	memberID, _ := added.Member["id"].(string)

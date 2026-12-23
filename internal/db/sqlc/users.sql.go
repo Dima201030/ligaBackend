@@ -22,7 +22,7 @@ SET email = NULL,
     updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type AnonymizeUserAccountParams struct {
@@ -43,6 +43,8 @@ func (q *Queries) AnonymizeUserAccount(ctx context.Context, arg AnonymizeUserAcc
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -57,7 +59,7 @@ SET first_name = $2,
     updated_at = now()
 WHERE id = $1 AND status = 'pending'
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type ApproveUserParams struct {
@@ -78,6 +80,8 @@ func (q *Queries) ApproveUser(ctx context.Context, arg ApproveUserParams) (User,
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -96,7 +100,7 @@ SET email = $1,
 WHERE id = $6
   AND email IS NULL
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type ClaimPlaceholderFromUserParams struct {
@@ -128,6 +132,8 @@ func (q *Queries) ClaimPlaceholderFromUser(ctx context.Context, arg ClaimPlaceho
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -154,7 +160,7 @@ INSERT INTO users (
     NULL, $1, $2, $3, $4, $5
 )
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type CreatePlaceholderUserParams struct {
@@ -184,6 +190,8 @@ func (q *Queries) CreatePlaceholderUser(ctx context.Context, arg CreatePlacehold
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -197,7 +205,7 @@ INSERT INTO users (
     $1, $2, $3, $4, $5, $6
 )
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type CreateUserParams struct {
@@ -228,6 +236,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -241,7 +251,7 @@ INSERT INTO users (
     $1, $2, $3, $4, $5, $6, now()
 )
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type CreateUserVerifiedParams struct {
@@ -272,6 +282,8 @@ func (q *Queries) CreateUserVerified(ctx context.Context, arg CreateUserVerified
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -289,7 +301,7 @@ func (q *Queries) DeleteUserByID(ctx context.Context, id pgtype.UUID) error {
 
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, email, password_hash, first_name, last_name, role, status,
-       email_verified_at, created_at, updated_at
+       email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 FROM users
 WHERE email = $1
 `
@@ -306,6 +318,8 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (User, 
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -314,7 +328,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (User, 
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, email, password_hash, first_name, last_name, role, status,
-       email_verified_at, created_at, updated_at
+       email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 FROM users
 WHERE id = $1
 `
@@ -331,9 +345,29 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const getUserCapabilities = `-- name: GetUserCapabilities :one
+SELECT capabilities, capabilities_ready
+FROM users
+WHERE id = $1
+`
+
+type GetUserCapabilitiesRow struct {
+	Capabilities      []string
+	CapabilitiesReady bool
+}
+
+func (q *Queries) GetUserCapabilities(ctx context.Context, id pgtype.UUID) (GetUserCapabilitiesRow, error) {
+	row := q.db.QueryRow(ctx, getUserCapabilities, id)
+	var i GetUserCapabilitiesRow
+	err := row.Scan(&i.Capabilities, &i.CapabilitiesReady)
 	return i, err
 }
 
@@ -565,7 +599,7 @@ UPDATE users
 SET email_verified_at = now(), updated_at = now()
 WHERE id = $1 AND email_verified_at IS NULL
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 func (q *Queries) MarkEmailVerified(ctx context.Context, id pgtype.UUID) (User, error) {
@@ -580,10 +614,24 @@ func (q *Queries) MarkEmailVerified(ctx context.Context, id pgtype.UUID) (User, 
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const markUserCapabilitiesReady = `-- name: MarkUserCapabilitiesReady :exec
+UPDATE users
+SET capabilities_ready = true,
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) MarkUserCapabilitiesReady(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, markUserCapabilitiesReady, id)
+	return err
 }
 
 const rejectUser = `-- name: RejectUser :one
@@ -591,7 +639,7 @@ UPDATE users
 SET status = 'rejected', updated_at = now()
 WHERE id = $1 AND status = 'pending'
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 func (q *Queries) RejectUser(ctx context.Context, id pgtype.UUID) (User, error) {
@@ -606,10 +654,30 @@ func (q *Queries) RejectUser(ctx context.Context, id pgtype.UUID) (User, error) 
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const setUserCapabilities = `-- name: SetUserCapabilities :exec
+UPDATE users
+SET capabilities = $2,
+    capabilities_ready = true,
+    updated_at = now()
+WHERE id = $1
+`
+
+type SetUserCapabilitiesParams struct {
+	ID           pgtype.UUID
+	Capabilities []string
+}
+
+func (q *Queries) SetUserCapabilities(ctx context.Context, arg SetUserCapabilitiesParams) error {
+	_, err := q.db.Exec(ctx, setUserCapabilities, arg.ID, arg.Capabilities)
+	return err
 }
 
 const updateUserNames = `-- name: UpdateUserNames :one
@@ -619,7 +687,7 @@ SET first_name = $2,
     updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type UpdateUserNamesParams struct {
@@ -640,6 +708,8 @@ func (q *Queries) UpdateUserNames(ctx context.Context, arg UpdateUserNamesParams
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -651,7 +721,7 @@ UPDATE users
 SET password_hash = $2, updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type UpdateUserPasswordParams struct {
@@ -671,6 +741,8 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -678,12 +750,13 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 }
 
 const updateUserRole = `-- name: UpdateUserRole :one
+
 UPDATE users
 SET role = $2,
     updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 `
 
 type UpdateUserRoleParams struct {
@@ -703,6 +776,8 @@ func (q *Queries) UpdateUserRole(ctx context.Context, arg UpdateUserRoleParams) 
 		&i.Role,
 		&i.Status,
 		&i.EmailVerifiedAt,
+		&i.Capabilities,
+		&i.CapabilitiesReady,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

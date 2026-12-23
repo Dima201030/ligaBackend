@@ -464,6 +464,120 @@ func (q *Queries) ListOrganizerTournaments(ctx context.Context, clubID pgtype.UU
 	return items, nil
 }
 
+const listOrganizerTournamentsForActiveMember = `-- name: ListOrganizerTournamentsForActiveMember :many
+SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.team_config, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
+FROM tournaments t
+JOIN clubs c ON c.id = t.club_id
+JOIN club_memberships m ON m.club_id = t.club_id
+WHERE m.user_id = $1
+  AND m.status = 'active'
+  AND c.status = 'active'
+ORDER BY
+    CASE t.status
+        WHEN 'live' THEN 0
+        WHEN 'registration_open' THEN 1
+        WHEN 'registration_soon' THEN 2
+        WHEN 'registration_closed' THEN 3
+        WHEN 'scheduled' THEN 4
+        WHEN 'draft' THEN 5
+        WHEN 'completed' THEN 6
+        WHEN 'cancelled' THEN 7
+        ELSE 8
+    END,
+    t.starts_at ASC
+`
+
+type ListOrganizerTournamentsForActiveMemberRow struct {
+	ID                   pgtype.UUID
+	ClubID               pgtype.UUID
+	Slug                 string
+	Title                string
+	Description          string
+	Type                 TournamentType
+	Category             string
+	Surface              SurfaceType
+	Format               TournamentFormat
+	Status               TournamentStatus
+	StartsAt             pgtype.Timestamptz
+	EndsAt               pgtype.Timestamptz
+	RegistrationOpensAt  pgtype.Timestamptz
+	RegistrationClosesAt pgtype.Timestamptz
+	VenueName            string
+	VenueAddress         string
+	VenueCourts          int32
+	VenueSurface         SurfaceType
+	EntryFee             int32
+	MaxParticipants      int32
+	CoverUrl             pgtype.Text
+	CoverFileID          pgtype.UUID
+	Season               int32
+	TeamConfig           []byte
+	CreatedBy            pgtype.UUID
+	BracketStatus        BracketStatus
+	BracketPublishedAt   pgtype.Timestamptz
+	BracketVersion       int32
+	BracketThirdPlace    bool
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+	ClubSlug             string
+	ClubName             string
+}
+
+// Capability model: tournaments in clubs where the user has any active membership.
+func (q *Queries) ListOrganizerTournamentsForActiveMember(ctx context.Context, userID pgtype.UUID) ([]ListOrganizerTournamentsForActiveMemberRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizerTournamentsForActiveMember, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrganizerTournamentsForActiveMemberRow{}
+	for rows.Next() {
+		var i ListOrganizerTournamentsForActiveMemberRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClubID,
+			&i.Slug,
+			&i.Title,
+			&i.Description,
+			&i.Type,
+			&i.Category,
+			&i.Surface,
+			&i.Format,
+			&i.Status,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.RegistrationOpensAt,
+			&i.RegistrationClosesAt,
+			&i.VenueName,
+			&i.VenueAddress,
+			&i.VenueCourts,
+			&i.VenueSurface,
+			&i.EntryFee,
+			&i.MaxParticipants,
+			&i.CoverUrl,
+			&i.CoverFileID,
+			&i.Season,
+			&i.TeamConfig,
+			&i.CreatedBy,
+			&i.BracketStatus,
+			&i.BracketPublishedAt,
+			&i.BracketVersion,
+			&i.BracketThirdPlace,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClubSlug,
+			&i.ClubName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizerTournamentsForMember = `-- name: ListOrganizerTournamentsForMember :many
 SELECT t.id, t.club_id, t.slug, t.title, t.description, t.type, t.category, t.surface, t.format, t.status, t.starts_at, t.ends_at, t.registration_opens_at, t.registration_closes_at, t.venue_name, t.venue_address, t.venue_courts, t.venue_surface, t.entry_fee, t.max_participants, t.cover_url, t.cover_file_id, t.season, t.team_config, t.created_by, t.bracket_status, t.bracket_published_at, t.bracket_version, t.bracket_third_place, t.created_at, t.updated_at, c.slug AS club_slug, c.name AS club_name
 FROM tournaments t
