@@ -95,7 +95,7 @@ func (s *Server) handleGetPublicBracket(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	user := auth.UserFromContext(r.Context())
-	isOrg := user != nil && auth.IsOrganizerOrAbove(user.Role)
+	isOrg := user != nil && s.requestIsOrganizer(r)
 	if tour.BracketStatus != sqlc.BracketStatusPublished && !isOrg {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"bracket": bracketMetaJSON{
@@ -123,7 +123,7 @@ func (s *Server) handleGetPublicTournamentMatches(w http.ResponseWriter, r *http
 		return
 	}
 	user := auth.UserFromContext(r.Context())
-	isOrg := user != nil && auth.IsOrganizerOrAbove(user.Role)
+	isOrg := user != nil && s.requestIsOrganizer(r)
 	if tour.BracketStatus != sqlc.BracketStatusPublished && !isOrg {
 		writeJSON(w, http.StatusOK, map[string]any{"matches": []matchJSON{}})
 		return

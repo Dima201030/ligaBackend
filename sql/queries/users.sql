@@ -1,12 +1,12 @@
 -- name: GetUserByEmail :one
 SELECT id, email, password_hash, first_name, last_name, role, status,
-       email_verified_at, created_at, updated_at
+       email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 FROM users
 WHERE email = $1;
 
 -- name: GetUserByID :one
 SELECT id, email, password_hash, first_name, last_name, role, status,
-       email_verified_at, created_at, updated_at
+       email_verified_at, capabilities, capabilities_ready, created_at, updated_at
 FROM users
 WHERE id = $1;
 
@@ -17,7 +17,7 @@ INSERT INTO users (
     $1, $2, $3, $4, $5, $6
 )
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: CreateUserVerified :one
 INSERT INTO users (
@@ -26,14 +26,14 @@ INSERT INTO users (
     $1, $2, $3, $4, $5, $6, now()
 )
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: MarkEmailVerified :one
 UPDATE users
 SET email_verified_at = now(), updated_at = now()
 WHERE id = $1 AND email_verified_at IS NULL
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: ApproveUser :one
 UPDATE users
@@ -43,14 +43,14 @@ SET first_name = $2,
     updated_at = now()
 WHERE id = $1 AND status = 'pending'
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: RejectUser :one
 UPDATE users
 SET status = 'rejected', updated_at = now()
 WHERE id = $1 AND status = 'pending'
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: ListApplications :many
 SELECT
@@ -90,7 +90,7 @@ UPDATE users
 SET password_hash = $2, updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: UpdateUserNames :one
 UPDATE users
@@ -99,15 +99,34 @@ SET first_name = $2,
     updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
+
+-- name: GetUserCapabilities :one
+SELECT capabilities, capabilities_ready
+FROM users
+WHERE id = $1;
+
+-- name: SetUserCapabilities :exec
+UPDATE users
+SET capabilities = $2,
+    capabilities_ready = true,
+    updated_at = now()
+WHERE id = $1;
+
+-- name: MarkUserCapabilitiesReady :exec
+UPDATE users
+SET capabilities_ready = true,
+    updated_at = now()
+WHERE id = $1;
 
 -- name: UpdateUserRole :one
+
 UPDATE users
 SET role = $2,
     updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: CreatePlaceholderUser :one
 -- Organizer-created player without email/login; claim later via manual merge.
@@ -117,7 +136,7 @@ INSERT INTO users (
     NULL, $1, $2, $3, $4, $5
 )
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: ClearUserEmail :exec
 -- Free the unique email index before claiming onto a placeholder.
@@ -139,7 +158,7 @@ SET email = sqlc.arg(email),
 WHERE id = sqlc.arg(id)
   AND email IS NULL
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: DeleteUserByID :exec
 DELETE FROM users WHERE id = $1;
@@ -156,7 +175,7 @@ SET email = NULL,
     updated_at = now()
 WHERE id = $1
 RETURNING id, email, password_hash, first_name, last_name, role, status,
-          email_verified_at, created_at, updated_at;
+          email_verified_at, capabilities, capabilities_ready, created_at, updated_at;
 
 -- name: ListPlaceholderPlayers :many
 SELECT

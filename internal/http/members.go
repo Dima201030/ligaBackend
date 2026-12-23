@@ -189,19 +189,16 @@ func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation", "Укажите email пользователя")
 		return
 	}
-	role, ok := parseClubMemberRole(req.Role)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "validation", "Роль: owner, organizer или player")
+	if strings.TrimSpace(req.PlatformRole) != "" {
+		writeError(w, http.StatusForbidden, "forbidden", "Права выдаются тумблерами, а не ролью")
 		return
 	}
-	if role == sqlc.ClubMemberRoleOwner && !s.actorIsPlatformAdmin(r) && actorRole != sqlc.ClubMemberRoleOwner {
-		writeError(w, http.StatusForbidden, "forbidden", "Назначить club owner может администратор")
+	role := sqlc.ClubMemberRolePlayer
+	if raw := strings.TrimSpace(req.Role); raw != "" && !strings.EqualFold(raw, "player") {
+		writeError(w, http.StatusForbidden, "forbidden", "Права выдаются тумблерами, а не ролью")
 		return
 	}
-	if !s.actorIsPlatformAdmin(r) && clubRoleRank(role) > clubRoleRank(actorRole) {
-		writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить роль выше своей")
-		return
-	}
+	_ = actorRole
 	status := sqlc.ClubMemberStatusActive
 	if raw := strings.TrimSpace(req.Status); raw != "" {
 		switch strings.ToLower(raw) {
@@ -224,26 +221,6 @@ func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось найти пользователя")
 		return
 	}
-	if raw := strings.TrimSpace(req.PlatformRole); raw != "" {
-		next, ok := parsePlatformRole(raw)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "validation", "platform_role: player, organizer, owner или superadmin")
-			return
-		}
-		if !canAssignPlatformRole(actor.Role, user.Role, next) {
-			writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить эту платформенную роль")
-			return
-		}
-		user, err = s.store.Queries.UpdateUserRole(r.Context(), sqlc.UpdateUserRoleParams{ID: user.ID, Role: next})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить платформенную роль")
-			return
-		}
-		s.insertAudit(r, "user.role_change", "user", uuidString(user.ID), map[string]any{
-			"role": string(next),
-		})
-	}
-
 	clubID := s.currentClubID(r)
 	_, getErr := s.store.Queries.GetClubMembership(r.Context(), sqlc.GetClubMembershipParams{
 		ClubID: clubID,
@@ -283,10 +260,20 @@ func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
 		}
 		membershipID = row.ID
 	} else {
+		existing, existingErr := s.store.Queries.GetClubMembership(r.Context(), sqlc.GetClubMembershipParams{
+			ClubID: clubID,
+			UserID: user.ID,
+		})
+		if existingErr != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить участника")
+			return
+		}
+		// Keep the stored membership role: access is decided by toggles, and
+		// rewriting it to player would drop last-owner protection.
 		row, updErr := s.store.Queries.UpdateClubMembership(r.Context(), sqlc.UpdateClubMembershipParams{
 			ClubID: clubID,
 			UserID: user.ID,
-			Role:   role,
+			Role:   existing.Role,
 			Status: status,
 		})
 		if updErr != nil {
@@ -294,6 +281,7 @@ func (s *Server) handleAddClubMember(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		membershipID = row.ID
+		role = existing.Role
 	}
 
 	out, err := s.store.Queries.GetClubMembershipByID(r.Context(), sqlc.GetClubMembershipByIDParams{
@@ -355,15 +343,16 @@ func (s *Server) handlePatchClubMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body", "Некорректное тело запроса")
 		return
 	}
-	role := row.Role
-	if strings.TrimSpace(req.Role) != "" {
-		parsed, ok := parseClubMemberRole(req.Role)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "validation", "Роль: owner, organizer или player")
-			return
-		}
-		role = parsed
+	if strings.TrimSpace(req.PlatformRole) != "" {
+		writeError(w, http.StatusForbidden, "forbidden", "Права выдаются тумблерами, а не ролью")
+		return
 	}
+	if raw := strings.TrimSpace(req.Role); raw != "" && !strings.EqualFold(raw, string(row.Role)) {
+		writeError(w, http.StatusForbidden, "forbidden", "Права выдаются тумблерами, а не ролью")
+		return
+	}
+	role := row.Role
+	_ = actorRole
 	status := row.Status
 	if raw := strings.TrimSpace(req.Status); raw != "" {
 		switch strings.ToLower(raw) {
@@ -381,38 +370,6 @@ func (s *Server) handlePatchClubMember(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	touchingOwner := role == sqlc.ClubMemberRoleOwner || row.Role == sqlc.ClubMemberRoleOwner
-	if touchingOwner && !s.actorIsPlatformAdmin(r) && actorRole != sqlc.ClubMemberRoleOwner {
-		writeError(w, http.StatusForbidden, "forbidden", "Менять club owner может администратор")
-		return
-	}
-	if !s.actorIsPlatformAdmin(r) && clubRoleRank(role) > clubRoleRank(actorRole) {
-		writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить роль выше своей")
-		return
-	}
-	if raw := strings.TrimSpace(req.PlatformRole); raw != "" {
-		next, ok := parsePlatformRole(raw)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "validation", "platform_role: player, organizer, owner или superadmin")
-			return
-		}
-		target, tErr := s.store.Queries.GetUserByID(r.Context(), row.UserID)
-		if tErr != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить пользователя")
-			return
-		}
-		if !canAssignPlatformRole(actor.Role, target.Role, next) {
-			writeError(w, http.StatusForbidden, "forbidden", "Нельзя назначить эту платформенную роль")
-			return
-		}
-		if _, err := s.store.Queries.UpdateUserRole(r.Context(), sqlc.UpdateUserRoleParams{ID: target.ID, Role: next}); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "Не удалось обновить платформенную роль")
-			return
-		}
-		s.insertAudit(r, "user.role_change", "user", uuidString(target.ID), map[string]any{
-			"role": string(next),
-		})
-	}
 	losingOwner := row.Role == sqlc.ClubMemberRoleOwner && row.Status == sqlc.ClubMemberStatusActive &&
 		(role != sqlc.ClubMemberRoleOwner || status != sqlc.ClubMemberStatusActive)
 	if losingOwner {
@@ -568,7 +525,12 @@ func (s *Server) handleDeleteClubMember(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить участника")
 		return
 	}
-	eraseAccount := !auth.IsOrganizerOrAbove(target.Role)
+	privileged, capErr := s.userHasAnyCap(ctx, target)
+	if capErr != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить участника")
+		return
+	}
+	eraseAccount := !privileged
 
 	tx, err := s.store.Pool.Begin(ctx)
 	if err != nil {

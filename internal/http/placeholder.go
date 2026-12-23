@@ -106,6 +106,7 @@ func (s *Server) handleCreatePlaceholderPlayer(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось создать игрока")
 		return
 	}
+	_ = q.MarkUserCapabilitiesReady(ctx, user.ID)
 
 	base := rating.NewProfileParams(user.ID, clubID, auth.TextOrNull(phone), level, firstName, lastName)
 	profile, err := q.CreateApprovedProfile(ctx, sqlc.CreateApprovedProfileParams{
@@ -509,8 +510,8 @@ func writePlaceholderDuplicateConflict(w http.ResponseWriter, match sqlc.FindClu
 		message = fmt.Sprintf("%s Найденный аккаунт: %s.", message, email)
 	}
 	writeJSON(w, http.StatusConflict, map[string]any{
-		"code":    "player_exists",
-		"message": message,
+		"code":     "player_exists",
+		"message":  message,
 		"match_by": match.MatchBy,
 		"existing_player": map[string]any{
 			"id":             uuidString(match.ID),

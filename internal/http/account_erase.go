@@ -69,7 +69,10 @@ func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Требуется вход")
 		return
 	}
-	if auth.IsOrganizerOrAbove(user.Role) {
+	if privileged, capErr := s.userHasAnyCap(r.Context(), sqlc.User{ID: user.ID, Role: user.Role}); capErr != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить права")
+		return
+	} else if privileged || s.actorIsCapabilityEditor(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "Организаторский аккаунт удаляется через поддержку")
 		return
 	}
@@ -120,7 +123,10 @@ func (s *Server) handleDeleteOrganizerPlayer(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить аккаунт")
 		return
 	}
-	if auth.IsOrganizerOrAbove(target.Role) {
+	if privileged, capErr := s.userHasAnyCap(r.Context(), target); capErr != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось удалить аккаунт")
+		return
+	} else if privileged {
 		writeError(w, http.StatusForbidden, "forbidden", "Нельзя удалить организаторский аккаунт")
 		return
 	}

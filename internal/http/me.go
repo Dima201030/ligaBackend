@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Dima201030/ligaBackend/internal/auth"
+	"github.com/Dima201030/ligaBackend/internal/capabilities"
 	"github.com/Dima201030/ligaBackend/internal/uuidx"
 )
 
@@ -64,6 +65,23 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	out["organizer_access"] = access
 	if clubRole != "" {
 		out["club_role"] = string(clubRole)
+	}
+	snap, capErr := s.loadUserCaps(r.Context(), user.ID, user.Role)
+	if capErr != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Не удалось проверить права")
+		return
+	}
+	caps := snap.caps
+	if caps == nil {
+		caps = []string{}
+	}
+	out["capabilities"] = caps
+	out["can_edit_capabilities"] = s.actorIsCapabilityEditor(r)
+	if s.actorIsCapabilityEditor(r) && access == organizerAccessNone && capabilities.HasAny(caps) {
+		out["organizer_access"] = capabilities.AccessLabel(caps)
+	}
+	if s.actorIsCapabilityEditor(r) && access == organizerAccessNone {
+		out["organizer_access"] = organizerAccessSuper
 	}
 	writeJSON(w, http.StatusOK, out)
 }

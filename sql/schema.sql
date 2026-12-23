@@ -13,6 +13,8 @@ CREATE TABLE users (
     role            user_role NOT NULL DEFAULT 'player',
     status          user_status NOT NULL DEFAULT 'pending',
     email_verified_at TIMESTAMPTZ,
+    capabilities    TEXT[] NOT NULL DEFAULT '{}',
+    capabilities_ready BOOLEAN NOT NULL DEFAULT false,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT users_email_lower_chk CHECK (email IS NULL OR email = lower(email))

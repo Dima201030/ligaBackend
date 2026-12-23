@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Dima201030/ligaBackend/internal/auth"
+	"github.com/Dima201030/ligaBackend/internal/capabilities"
 	"github.com/Dima201030/ligaBackend/internal/db/sqlc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -72,6 +73,25 @@ func (s *Server) actorClubMembershipRole(r *http.Request) (sqlc.ClubMemberRole, 
 	if actor == nil {
 		return "", errUnauthorized
 	}
+	if ready, err := s.actorUsesCapabilityModel(r); err != nil {
+		return "", err
+	} else if ready {
+		ok, err := s.actorHasAnyCap(r)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "", errForbiddenClub
+		}
+		inClub, err := s.actorCanAccessClub(r)
+		if err != nil {
+			return "", err
+		}
+		if !inClub {
+			return "", errForbiddenClub
+		}
+		return sqlc.ClubMemberRoleOrganizer, nil
+	}
 	mem, err := s.loadClubMembership(r, actor.ID)
 	if err != nil {
 		return "", err
@@ -112,6 +132,15 @@ func (s *Server) canPublishTournamentToClub(r *http.Request, clubID pgtype.UUID)
 	if actor == nil {
 		return false, errUnauthorized
 	}
+	if ready, err := s.actorUsesCapabilityModel(r); err != nil {
+		return false, err
+	} else if ready {
+		ok, err := s.actorHasCap(r, capabilities.Tournaments)
+		if err != nil || !ok {
+			return false, err
+		}
+		return s.actorCanAccessClubID(r, clubID)
+	}
 	if auth.IsOrganizerOrAbove(actor.Role) {
 		return true, nil
 	}
@@ -133,6 +162,31 @@ func (s *Server) actorOrganizerAccess(r *http.Request) (access string, role sqlc
 	actor := auth.UserFromContext(r.Context())
 	if actor == nil {
 		return organizerAccessNone, "", nil
+	}
+	if ready, err := s.actorUsesCapabilityModel(r); err != nil {
+		return organizerAccessNone, "", err
+	} else if ready {
+		snap, err := s.loadActorCaps(r)
+		if err != nil {
+			return organizerAccessNone, "", err
+		}
+		inClub, err := s.actorCanAccessClub(r)
+		if err != nil {
+			return organizerAccessNone, "", err
+		}
+		access := capabilities.AccessLabel(snap.caps)
+		if access != organizerAccessNone && !inClub && !capabilities.Has(snap.caps, capabilities.AnyClub) {
+			access = organizerAccessNone
+		}
+		mem, memErr := s.loadClubMembership(r, actor.ID)
+		if memErr != nil {
+			return organizerAccessNone, "", memErr
+		}
+		clubRole := sqlc.ClubMemberRole("")
+		if mem.found && mem.status == sqlc.ClubMemberStatusActive {
+			clubRole = mem.role
+		}
+		return access, clubRole, nil
 	}
 	mem, err := s.loadClubMembership(r, actor.ID)
 	if err != nil {
@@ -184,6 +238,24 @@ func (s *Server) requireClubOrganizerRole(r *http.Request) (sqlc.ClubMemberRole,
 
 // requireClubContentRole: club organizer/owner membership, or platform admin/super.
 func (s *Server) requireClubContentRole(r *http.Request) (sqlc.ClubMemberRole, error) {
+	if ready, err := s.actorUsesCapabilityModel(r); err != nil {
+		return "", err
+	} else if ready {
+		snap, err := s.loadActorCaps(r)
+		if err != nil {
+			return "", err
+		}
+		if capabilities.Has(snap.caps, capabilities.ClubSettings) ||
+			capabilities.Has(snap.caps, capabilities.ClubContent) ||
+			capabilities.Has(snap.caps, capabilities.Ratings) ||
+			capabilities.Has(snap.caps, capabilities.Audit) {
+			if err := s.requireReadyCap(r, firstHeld(snap.caps, capabilities.ClubSettings, capabilities.ClubContent, capabilities.Ratings, capabilities.Audit)); err != nil {
+				return "", err
+			}
+			return sqlc.ClubMemberRoleOrganizer, nil
+		}
+		return "", errForbiddenClubContent
+	}
 	access, role, err := s.actorOrganizerAccess(r)
 	if err != nil {
 		return "", err
@@ -201,6 +273,21 @@ func (s *Server) requireClubContentRole(r *http.Request) (sqlc.ClubMemberRole, e
 
 // requirePeopleAdminRole: platform admin/super, or club membership owner on this club.
 func (s *Server) requirePeopleAdminRole(r *http.Request) (sqlc.ClubMemberRole, error) {
+	if ready, err := s.actorUsesCapabilityModel(r); err != nil {
+		return "", err
+	} else if ready {
+		snap, err := s.loadActorCaps(r)
+		if err != nil {
+			return "", err
+		}
+		if capabilities.Has(snap.caps, capabilities.ClubMembers) || capabilities.Has(snap.caps, capabilities.Applications) || capabilities.Has(snap.caps, capabilities.CreateClub) {
+			if err := s.requireReadyCap(r, firstHeld(snap.caps, capabilities.ClubMembers, capabilities.Applications, capabilities.CreateClub)); err != nil {
+				return "", err
+			}
+			return sqlc.ClubMemberRoleOwner, nil
+		}
+		return "", errForbiddenAdmin
+	}
 	access, role, err := s.actorOrganizerAccess(r)
 	if err != nil {
 		return "", err
@@ -228,10 +315,27 @@ func (s *Server) requireSuperadminRole(r *http.Request) error {
 	if actor == nil {
 		return errUnauthorized
 	}
+	if ready, err := s.actorUsesCapabilityModel(r); err != nil {
+		return err
+	} else if ready {
+		return s.requireReadyCap(r, capabilities.Wipe)
+	}
 	if actor.Role != sqlc.UserRoleSuperadmin {
 		return errForbiddenSuper
 	}
 	return nil
+}
+
+func firstHeld(caps []string, wants ...string) string {
+	for _, want := range wants {
+		if capabilities.Has(caps, want) {
+			return want
+		}
+	}
+	if len(wants) > 0 {
+		return wants[0]
+	}
+	return ""
 }
 
 func (s *Server) actorIsPlatformAdmin(r *http.Request) bool {

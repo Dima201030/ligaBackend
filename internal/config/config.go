@@ -26,6 +26,7 @@ type Config struct {
 	UploadsDir               string
 	MaxUploadBytes           int64
 	DefaultClubSlug          string
+	CapabilityEditorEmail    string
 }
 
 // Load reads configuration from environment variables.
@@ -78,6 +79,7 @@ func Load() (Config, error) {
 
 	cfg.UploadsDir = envOr("UPLOADS_DIR", "./data/uploads")
 	cfg.DefaultClubSlug = strings.ToLower(envOr("DEFAULT_CLUB_SLUG", "mr-pushkin"))
+	cfg.CapabilityEditorEmail = strings.ToLower(envOr("CAPABILITY_EDITOR_EMAIL", "dima@kojem.ru"))
 	if v := strings.TrimSpace(os.Getenv("MAX_UPLOAD_BYTES")); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 1024 {

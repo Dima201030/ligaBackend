@@ -113,6 +113,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Role:         sqlc.UserRolePlayer,
 		Status:       sqlc.UserStatusPending,
 	})
+	if err == nil {
+		_ = q.MarkUserCapabilitiesReady(ctx, user.ID)
+	}
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {

@@ -44,7 +44,7 @@ func (s *Server) handleSyncPublicTournamentMatches(w http.ResponseWriter, r *htt
 		return
 	}
 	user := auth.UserFromContext(r.Context())
-	isOrg := user != nil && auth.IsOrganizerOrAbove(user.Role)
+	isOrg := user != nil && s.requestIsOrganizer(r)
 	s.writeLiveSync(w, r, tour, r.URL.Query().Get("revision"), isOrg)
 }
 
@@ -81,7 +81,7 @@ func (s *Server) handleStreamPublicTournamentMatches(w http.ResponseWriter, r *h
 		return
 	}
 	user := auth.UserFromContext(r.Context())
-	isOrg := user != nil && auth.IsOrganizerOrAbove(user.Role)
+	isOrg := user != nil && s.requestIsOrganizer(r)
 	s.streamLiveMatches(w, r, tour, isOrg)
 }
 
