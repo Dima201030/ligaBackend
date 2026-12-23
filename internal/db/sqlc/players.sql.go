@@ -591,6 +591,132 @@ func (q *Queries) GetPublicPlayerBySlug(ctx context.Context, arg GetPublicPlayer
 	return i, err
 }
 
+const listAllOrganizerPlayers = `-- name: ListAllOrganizerPlayers :many
+SELECT
+    u.id,
+    u.email,
+    u.first_name,
+    u.last_name,
+    u.role,
+    u.status AS user_status,
+    p.slug,
+    p.level,
+    p.gender,
+    p.city,
+    p.bio,
+    p.avatar_url,
+    p.player_status,
+    p.birth_date,
+    p.verification_status,
+    p.verified_at,
+    p.rating,
+    p.points,
+    p.singles_points,
+    p.doubles_points,
+    p.matches_played,
+    p.wins,
+    p.losses,
+    p.phone,
+    p.created_at,
+    p.updated_at
+FROM profiles p
+JOIN users u ON u.id = p.user_id
+WHERE p.player_status IN ('active', 'blocked')
+  AND ($1::text IS NULL OR u.status = $1::user_status)
+  AND ($2::text IS NULL OR p.level = $2)
+ORDER BY u.created_at DESC
+LIMIT $4 OFFSET $3
+`
+
+type ListAllOrganizerPlayersParams struct {
+	UserStatus  pgtype.Text
+	Category    pgtype.Text
+	OffsetCount int32
+	LimitCount  int32
+}
+
+type ListAllOrganizerPlayersRow struct {
+	ID                 pgtype.UUID
+	Email              pgtype.Text
+	FirstName          string
+	LastName           string
+	Role               UserRole
+	UserStatus         UserStatus
+	Slug               string
+	Level              string
+	Gender             pgtype.Text
+	City               string
+	Bio                string
+	AvatarUrl          pgtype.Text
+	PlayerStatus       string
+	BirthDate          pgtype.Date
+	VerificationStatus ProfileVerificationStatus
+	VerifiedAt         pgtype.Timestamptz
+	Rating             float64
+	Points             int32
+	SinglesPoints      int32
+	DoublesPoints      int32
+	MatchesPlayed      int32
+	Wins               int32
+	Losses             int32
+	Phone              pgtype.Text
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
+// Platform player desk: every active/blocked profile, not one club.
+func (q *Queries) ListAllOrganizerPlayers(ctx context.Context, arg ListAllOrganizerPlayersParams) ([]ListAllOrganizerPlayersRow, error) {
+	rows, err := q.db.Query(ctx, listAllOrganizerPlayers,
+		arg.UserStatus,
+		arg.Category,
+		arg.OffsetCount,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllOrganizerPlayersRow{}
+	for rows.Next() {
+		var i ListAllOrganizerPlayersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.FirstName,
+			&i.LastName,
+			&i.Role,
+			&i.UserStatus,
+			&i.Slug,
+			&i.Level,
+			&i.Gender,
+			&i.City,
+			&i.Bio,
+			&i.AvatarUrl,
+			&i.PlayerStatus,
+			&i.BirthDate,
+			&i.VerificationStatus,
+			&i.VerifiedAt,
+			&i.Rating,
+			&i.Points,
+			&i.SinglesPoints,
+			&i.DoublesPoints,
+			&i.MatchesPlayed,
+			&i.Wins,
+			&i.Losses,
+			&i.Phone,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizerPlayers = `-- name: ListOrganizerPlayers :many
 SELECT
     u.id,

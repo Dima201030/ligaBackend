@@ -162,6 +162,7 @@ func (s *Server) handleCreatePlaceholderPlayer(w http.ResponseWriter, r *http.Re
 	}
 
 	diff, _ := json.Marshal(map[string]any{
+		"club_id":    uuidString(clubID),
 		"first_name": firstName,
 		"last_name":  lastName,
 		"level":      level,
@@ -415,6 +416,7 @@ func (s *Server) handleMergePlaceholderPlayer(w http.ResponseWriter, r *http.Req
 	}
 
 	diff, _ := json.Marshal(map[string]any{
+		"club_id":        uuidString(s.currentClubID(r)),
 		"placeholder_id": uuidString(placeholderID),
 		"source_user_id": uuidString(sourceID),
 		"email":          emailString(source.Email),

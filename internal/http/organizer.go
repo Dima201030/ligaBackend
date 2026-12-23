@@ -117,6 +117,7 @@ func (s *Server) handleApproveApplication(w http.ResponseWriter, r *http.Request
 	}
 
 	diff, _ := json.Marshal(map[string]any{
+		"club_id": uuidString(beforeProfile.ClubID),
 		"before": map[string]any{
 			"first_name": before.FirstName,
 			"last_name":  before.LastName,
@@ -217,8 +218,9 @@ func (s *Server) handleRejectApplication(w http.ResponseWriter, r *http.Request)
 	}
 
 	diff, _ := json.Marshal(map[string]any{
-		"before": map[string]any{"status": before.Status},
-		"after":  map[string]any{"status": "rejected"},
+		"club_id": uuidString(beforeProfile.ClubID),
+		"before":  map[string]any{"status": before.Status},
+		"after":   map[string]any{"status": "rejected"},
 	})
 	_, err = q.InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
 		ActorID:   actor.ID,

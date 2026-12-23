@@ -144,9 +144,8 @@ func (s *Server) handleListOrganizerPlayers(w http.ResponseWriter, r *http.Reque
 	limit := queryInt(r, "limit", 100, 1, 500)
 	offset := queryInt(r, "offset", 0, 0, 100000)
 
-	rows, err := s.store.Queries.ListOrganizerPlayers(r.Context(), sqlc.ListOrganizerPlayersParams{
-
-		ClubID: s.currentClubID(r), UserStatus: optionalText(status),
+	rows, err := s.store.Queries.ListAllOrganizerPlayers(r.Context(), sqlc.ListAllOrganizerPlayersParams{
+		UserStatus:  optionalText(status),
 		Category:    optionalText(category),
 		LimitCount:  int32(limit),
 		OffsetCount: int32(offset),
@@ -157,7 +156,7 @@ func (s *Server) handleListOrganizerPlayers(w http.ResponseWriter, r *http.Reque
 	}
 	out := make([]playerJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, organizerPlayerFromRow(row))
+		out = append(out, organizerPlayerFromAllRow(row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"players": out})
 }
@@ -416,6 +415,10 @@ func organizerPlayerFromRow(row sqlc.ListOrganizerPlayersRow) playerJSON {
 		MemberSince:        formatTS(row.CreatedAt),
 		IsPlaceholder:      !row.Email.Valid,
 	}
+}
+
+func organizerPlayerFromAllRow(row sqlc.ListAllOrganizerPlayersRow) playerJSON {
+	return organizerPlayerFromRow(sqlc.ListOrganizerPlayersRow(row))
 }
 
 func optionalText(s string) pgtype.Text {
