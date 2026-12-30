@@ -13,6 +13,8 @@ type meProfileJSON struct {
 	Slug               string  `json:"slug"`
 	City               string  `json:"city"`
 	Bio                string  `json:"bio"`
+	FavoriteClub       string  `json:"favorite_club"`
+	PlayingStyle       string  `json:"playing_style"`
 	AvatarURL          *string `json:"avatar_url,omitempty"`
 	Status             string  `json:"status"`
 	BirthDate          *string `json:"birth_date,omitempty"`

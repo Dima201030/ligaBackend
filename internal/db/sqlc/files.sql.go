@@ -272,7 +272,7 @@ SET avatar_file_id = $3,
     avatar_url = $4,
     updated_at = now()
 WHERE user_id = $1 AND club_id = $2
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type SetProfileAvatarParams struct {
@@ -299,6 +299,8 @@ func (q *Queries) SetProfileAvatar(ctx context.Context, arg SetProfileAvatarPara
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,

@@ -55,6 +55,63 @@ func TestPatchMeRejectsSelfProfileUpdate(t *testing.T) {
 	}
 }
 
+func TestPatchMeRejectsLockedFieldsEvenWithBio(t *testing.T) {
+	srv := NewWithOptions(Options{Cfg: config.Config{AppEnv: "test"}})
+
+	body, _ := json.Marshal(map[string]string{
+		"first_name": "Новое",
+		"bio":        "Можно, но имя нельзя",
+	})
+	req := httptest.NewRequest(http.MethodPatch, "/api/auth/me", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	var uid pgtype.UUID
+	if err := uid.Scan("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"); err != nil {
+		t.Fatal(err)
+	}
+	req = req.WithContext(auth.SetUser(req.Context(), &auth.SessionUser{
+		ID:        uid,
+		Email:     "player@example.com",
+		FirstName: "Иван",
+		LastName:  "Иванов",
+		Role:      sqlc.UserRolePlayer,
+		Status:    sqlc.UserStatusApproved,
+		Level:     "challenger",
+	}))
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("want 403, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPatchMeRejectsEmptyOptionalUpdate(t *testing.T) {
+	srv := NewWithOptions(Options{Cfg: config.Config{AppEnv: "test"}})
+	req := httptest.NewRequest(http.MethodPatch, "/api/auth/me", bytes.NewReader([]byte(`{}`)))
+	req.Header.Set("Content-Type", "application/json")
+
+	var uid pgtype.UUID
+	if err := uid.Scan("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"); err != nil {
+		t.Fatal(err)
+	}
+	req = req.WithContext(auth.SetUser(req.Context(), &auth.SessionUser{
+		ID:        uid,
+		Email:     "player@example.com",
+		FirstName: "Иван",
+		LastName:  "Иванов",
+		Role:      sqlc.UserRolePlayer,
+		Status:    sqlc.UserStatusApproved,
+		Level:     "challenger",
+	}))
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestPatchMeUnauthorizedWithoutSession(t *testing.T) {
 	srv := NewWithOptions(Options{Cfg: config.Config{AppEnv: "test"}})
 	body, _ := json.Marshal(map[string]string{"first_name": "X"})

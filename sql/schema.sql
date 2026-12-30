@@ -164,6 +164,8 @@ CREATE TABLE profiles (
     gender          TEXT,
     city            TEXT NOT NULL DEFAULT 'Пушкин',
     bio             TEXT NOT NULL DEFAULT '',
+    favorite_club   TEXT NOT NULL DEFAULT '',
+    playing_style   TEXT NOT NULL DEFAULT '',
     avatar_url      TEXT,
     avatar_file_id  UUID,
     player_status   TEXT NOT NULL DEFAULT 'active',
