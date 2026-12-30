@@ -17,6 +17,8 @@ SET phone = NULL,
     gender = NULL,
     city = '',
     bio = '',
+    favorite_club = '',
+    playing_style = '',
     avatar_url = NULL,
     avatar_file_id = NULL,
     birth_date = NULL,
@@ -24,7 +26,7 @@ SET phone = NULL,
     verification_note = COALESCE(verification_note, '') || ' account_erased',
     updated_at = now()
 WHERE user_id = $1
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 func (q *Queries) AnonymizeProfile(ctx context.Context, userID pgtype.UUID) (Profile, error) {
@@ -39,6 +41,8 @@ func (q *Queries) AnonymizeProfile(ctx context.Context, userID pgtype.UUID) (Pro
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -80,7 +84,7 @@ SET phone = COALESCE($1, phone),
     verification_note = COALESCE($6, verification_note),
     updated_at = now()
 WHERE user_id = $7
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type ConfirmProfileVerificationParams struct {
@@ -113,6 +117,8 @@ func (q *Queries) ConfirmProfileVerification(ctx context.Context, arg ConfirmPro
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -145,7 +151,7 @@ INSERT INTO profiles (
     $10, 'approved', now(), $11, $12,
     $13, $14, $15, $16, $17, $18, $19
 )
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type CreateApprovedProfileParams struct {
@@ -203,6 +209,8 @@ func (q *Queries) CreateApprovedProfile(ctx context.Context, arg CreateApprovedP
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -233,7 +241,7 @@ INSERT INTO profiles (
     $1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13, $14, $15, $16, $17
 )
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type CreateProfileParams struct {
@@ -286,6 +294,8 @@ func (q *Queries) CreateProfile(ctx context.Context, arg CreateProfileParams) (P
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -415,7 +425,7 @@ func (q *Queries) FindClubPlayerIdentityMatches(ctx context.Context, arg FindClu
 }
 
 const getProfileBySlug = `-- name: GetProfileBySlug :one
-SELECT user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status,
+SELECT user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status,
        birth_date, verification_status, verified_at, verified_by, verification_note,
        rating, points, singles_points, doubles_points, matches_played, wins, losses,
        notification_prefs, created_at, updated_at
@@ -440,6 +450,8 @@ func (q *Queries) GetProfileBySlug(ctx context.Context, arg GetProfileBySlugPara
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -463,7 +475,7 @@ func (q *Queries) GetProfileBySlug(ctx context.Context, arg GetProfileBySlugPara
 }
 
 const getProfileByUserID = `-- name: GetProfileByUserID :one
-SELECT user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status,
+SELECT user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status,
        birth_date, verification_status, verified_at, verified_by, verification_note,
        rating, points, singles_points, doubles_points, matches_played, wins, losses,
        notification_prefs, created_at, updated_at
@@ -483,6 +495,8 @@ func (q *Queries) GetProfileByUserID(ctx context.Context, userID pgtype.UUID) (P
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -516,6 +530,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.rating,
@@ -550,6 +566,8 @@ type GetPublicPlayerBySlugRow struct {
 	Gender        pgtype.Text
 	City          string
 	Bio           string
+	FavoriteClub  string
+	PlayingStyle  string
 	AvatarUrl     pgtype.Text
 	PlayerStatus  string
 	Rating        float64
@@ -576,6 +594,8 @@ func (q *Queries) GetPublicPlayerBySlug(ctx context.Context, arg GetPublicPlayer
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.PlayerStatus,
 		&i.Rating,
@@ -604,6 +624,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.birth_date,
@@ -647,6 +669,8 @@ type ListAllOrganizerPlayersRow struct {
 	Gender             pgtype.Text
 	City               string
 	Bio                string
+	FavoriteClub       string
+	PlayingStyle       string
 	AvatarUrl          pgtype.Text
 	PlayerStatus       string
 	BirthDate          pgtype.Date
@@ -691,6 +715,8 @@ func (q *Queries) ListAllOrganizerPlayers(ctx context.Context, arg ListAllOrgani
 			&i.Gender,
 			&i.City,
 			&i.Bio,
+			&i.FavoriteClub,
+			&i.PlayingStyle,
 			&i.AvatarUrl,
 			&i.PlayerStatus,
 			&i.BirthDate,
@@ -730,6 +756,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.birth_date,
@@ -775,6 +803,8 @@ type ListOrganizerPlayersRow struct {
 	Gender             pgtype.Text
 	City               string
 	Bio                string
+	FavoriteClub       string
+	PlayingStyle       string
 	AvatarUrl          pgtype.Text
 	PlayerStatus       string
 	BirthDate          pgtype.Date
@@ -819,6 +849,8 @@ func (q *Queries) ListOrganizerPlayers(ctx context.Context, arg ListOrganizerPla
 			&i.Gender,
 			&i.City,
 			&i.Bio,
+			&i.FavoriteClub,
+			&i.PlayingStyle,
 			&i.AvatarUrl,
 			&i.PlayerStatus,
 			&i.BirthDate,
@@ -856,6 +888,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.rating,
@@ -901,6 +935,8 @@ type ListPublicPlayersRow struct {
 	Gender        pgtype.Text
 	City          string
 	Bio           string
+	FavoriteClub  string
+	PlayingStyle  string
 	AvatarUrl     pgtype.Text
 	PlayerStatus  string
 	Rating        float64
@@ -939,6 +975,8 @@ func (q *Queries) ListPublicPlayers(ctx context.Context, arg ListPublicPlayersPa
 			&i.Gender,
 			&i.City,
 			&i.Bio,
+			&i.FavoriteClub,
+			&i.PlayingStyle,
 			&i.AvatarUrl,
 			&i.PlayerStatus,
 			&i.Rating,
@@ -981,12 +1019,20 @@ SET phone = COALESCE(NULLIF(dst.phone, ''), src.phone),
         WHEN dst.bio IS NULL OR dst.bio = '' THEN src.bio
         ELSE dst.bio
     END,
+    favorite_club = CASE
+        WHEN dst.favorite_club IS NULL OR dst.favorite_club = '' THEN src.favorite_club
+        ELSE dst.favorite_club
+    END,
+    playing_style = CASE
+        WHEN dst.playing_style IS NULL OR dst.playing_style = '' THEN src.playing_style
+        ELSE dst.playing_style
+    END,
     avatar_url = COALESCE(dst.avatar_url, src.avatar_url),
     updated_at = now()
 FROM profiles AS src
 WHERE dst.user_id = $1
   AND src.user_id = $2
-RETURNING dst.user_id, dst.club_id, dst.phone, dst.level, dst.slug, dst.gender, dst.city, dst.bio, dst.avatar_url, dst.avatar_file_id, dst.player_status, dst.birth_date, dst.verification_status, dst.verified_at, dst.verified_by, dst.verification_note, dst.rating, dst.points, dst.singles_points, dst.doubles_points, dst.matches_played, dst.wins, dst.losses, dst.notification_prefs, dst.created_at, dst.updated_at
+RETURNING dst.user_id, dst.club_id, dst.phone, dst.level, dst.slug, dst.gender, dst.city, dst.bio, dst.favorite_club, dst.playing_style, dst.avatar_url, dst.avatar_file_id, dst.player_status, dst.birth_date, dst.verification_status, dst.verified_at, dst.verified_by, dst.verification_note, dst.rating, dst.points, dst.singles_points, dst.doubles_points, dst.matches_played, dst.wins, dst.losses, dst.notification_prefs, dst.created_at, dst.updated_at
 `
 
 type MergeProfileFromSourceParams struct {
@@ -1007,6 +1053,8 @@ func (q *Queries) MergeProfileFromSource(ctx context.Context, arg MergeProfileFr
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -1034,7 +1082,7 @@ UPDATE profiles
 SET player_status = $2,
     updated_at = now()
 WHERE user_id = $1
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type SetProfilePlayerStatusParams struct {
@@ -1055,6 +1103,8 @@ func (q *Queries) SetProfilePlayerStatus(ctx context.Context, arg SetProfilePlay
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -1086,7 +1136,7 @@ SET phone = $2,
     gender = $6,
     updated_at = now()
 WHERE user_id = $1
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type UpdateMyProfileParams struct {
@@ -1117,6 +1167,70 @@ func (q *Queries) UpdateMyProfile(ctx context.Context, arg UpdateMyProfileParams
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
+		&i.AvatarUrl,
+		&i.AvatarFileID,
+		&i.PlayerStatus,
+		&i.BirthDate,
+		&i.VerificationStatus,
+		&i.VerifiedAt,
+		&i.VerifiedBy,
+		&i.VerificationNote,
+		&i.Rating,
+		&i.Points,
+		&i.SinglesPoints,
+		&i.DoublesPoints,
+		&i.MatchesPlayed,
+		&i.Wins,
+		&i.Losses,
+		&i.NotificationPrefs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateMyPublicProfile = `-- name: UpdateMyPublicProfile :one
+UPDATE profiles
+SET city = COALESCE($1, city),
+    bio = COALESCE($2, bio),
+    favorite_club = COALESCE($3, favorite_club),
+    playing_style = COALESCE($4, playing_style),
+    updated_at = now()
+WHERE user_id = $5
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+`
+
+type UpdateMyPublicProfileParams struct {
+	City         pgtype.Text
+	Bio          pgtype.Text
+	FavoriteClub pgtype.Text
+	PlayingStyle pgtype.Text
+	UserID       pgtype.UUID
+}
+
+// Player self-serve: optional public notes only. Name, category, email and phone stay organizer-owned.
+func (q *Queries) UpdateMyPublicProfile(ctx context.Context, arg UpdateMyPublicProfileParams) (Profile, error) {
+	row := q.db.QueryRow(ctx, updateMyPublicProfile,
+		arg.City,
+		arg.Bio,
+		arg.FavoriteClub,
+		arg.PlayingStyle,
+		arg.UserID,
+	)
+	var i Profile
+	err := row.Scan(
+		&i.UserID,
+		&i.ClubID,
+		&i.Phone,
+		&i.Level,
+		&i.Slug,
+		&i.Gender,
+		&i.City,
+		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,
@@ -1192,7 +1306,7 @@ SET gender = COALESCE($1, gender),
     birth_date = COALESCE($7, birth_date),
     updated_at = now()
 WHERE user_id = $8
-RETURNING user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
+RETURNING user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status, birth_date, verification_status, verified_at, verified_by, verification_note, rating, points, singles_points, doubles_points, matches_played, wins, losses, notification_prefs, created_at, updated_at
 `
 
 type UpdateProfilePublicParams struct {
@@ -1227,6 +1341,8 @@ func (q *Queries) UpdateProfilePublic(ctx context.Context, arg UpdateProfilePubl
 		&i.Gender,
 		&i.City,
 		&i.Bio,
+		&i.FavoriteClub,
+		&i.PlayingStyle,
 		&i.AvatarUrl,
 		&i.AvatarFileID,
 		&i.PlayerStatus,

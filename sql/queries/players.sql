@@ -22,7 +22,7 @@ INSERT INTO profiles (
 RETURNING *;
 
 -- name: GetProfileByUserID :one
-SELECT user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status,
+SELECT user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status,
        birth_date, verification_status, verified_at, verified_by, verification_note,
        rating, points, singles_points, doubles_points, matches_played, wins, losses,
        notification_prefs, created_at, updated_at
@@ -30,7 +30,7 @@ FROM profiles
 WHERE user_id = $1;
 
 -- name: GetProfileBySlug :one
-SELECT user_id, club_id, phone, level, slug, gender, city, bio, avatar_url, avatar_file_id, player_status,
+SELECT user_id, club_id, phone, level, slug, gender, city, bio, favorite_club, playing_style, avatar_url, avatar_file_id, player_status,
        birth_date, verification_status, verified_at, verified_by, verification_note,
        rating, points, singles_points, doubles_points, matches_played, wins, losses,
        notification_prefs, created_at, updated_at
@@ -79,6 +79,14 @@ SET phone = COALESCE(NULLIF(dst.phone, ''), src.phone),
         WHEN dst.bio IS NULL OR dst.bio = '' THEN src.bio
         ELSE dst.bio
     END,
+    favorite_club = CASE
+        WHEN dst.favorite_club IS NULL OR dst.favorite_club = '' THEN src.favorite_club
+        ELSE dst.favorite_club
+    END,
+    playing_style = CASE
+        WHEN dst.playing_style IS NULL OR dst.playing_style = '' THEN src.playing_style
+        ELSE dst.playing_style
+    END,
     avatar_url = COALESCE(dst.avatar_url, src.avatar_url),
     updated_at = now()
 FROM profiles AS src
@@ -115,6 +123,17 @@ SET phone = $2,
 WHERE user_id = $1
 RETURNING *;
 
+-- name: UpdateMyPublicProfile :one
+-- Player self-serve: optional public notes only. Name, category, email and phone stay organizer-owned.
+UPDATE profiles
+SET city = COALESCE(sqlc.narg(city), city),
+    bio = COALESCE(sqlc.narg(bio), bio),
+    favorite_club = COALESCE(sqlc.narg(favorite_club), favorite_club),
+    playing_style = COALESCE(sqlc.narg(playing_style), playing_style),
+    updated_at = now()
+WHERE user_id = sqlc.arg(user_id)
+RETURNING *;
+
 -- name: UpdateNotificationPrefs :one
 UPDATE profiles
 SET notification_prefs = $2,
@@ -128,6 +147,8 @@ SET phone = NULL,
     gender = NULL,
     city = '',
     bio = '',
+    favorite_club = '',
+    playing_style = '',
     avatar_url = NULL,
     avatar_file_id = NULL,
     birth_date = NULL,
@@ -156,6 +177,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.rating,
@@ -193,6 +216,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.rating,
@@ -224,6 +249,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.birth_date,
@@ -262,6 +289,8 @@ SELECT
     p.gender,
     p.city,
     p.bio,
+    p.favorite_club,
+    p.playing_style,
     p.avatar_url,
     p.player_status,
     p.birth_date,

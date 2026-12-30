@@ -25,6 +25,8 @@ type playerJSON struct {
 	Gender             *string `json:"gender,omitempty"`
 	City               string  `json:"city"`
 	Bio                string  `json:"bio"`
+	FavoriteClub       string  `json:"favorite_club"`
+	PlayingStyle       string  `json:"playing_style"`
 	AvatarURL          *string `json:"avatar_url,omitempty"`
 	Status             string  `json:"status"`
 	BirthDate          *string `json:"birth_date,omitempty"`
@@ -341,6 +343,8 @@ func publicPlayerFromRow(row sqlc.ListPublicPlayersRow) playerJSON {
 		Gender:        textPtr(row.Gender),
 		City:          row.City,
 		Bio:           row.Bio,
+		FavoriteClub:  row.FavoriteClub,
+		PlayingStyle:  row.PlayingStyle,
 		AvatarURL:     textPtr(row.AvatarUrl),
 		Status:        row.PlayerStatus,
 		Rating:        round1(row.Rating),
@@ -366,6 +370,8 @@ func publicPlayerDetail(row sqlc.GetPublicPlayerBySlugRow) playerJSON {
 		Gender:        textPtr(row.Gender),
 		City:          row.City,
 		Bio:           row.Bio,
+		FavoriteClub:  row.FavoriteClub,
+		PlayingStyle:  row.PlayingStyle,
 		AvatarURL:     textPtr(row.AvatarUrl),
 		Status:        row.PlayerStatus,
 		Rating:        round1(row.Rating),
@@ -395,6 +401,8 @@ func organizerPlayerFromRow(row sqlc.ListOrganizerPlayersRow) playerJSON {
 		Gender:             textPtr(row.Gender),
 		City:               row.City,
 		Bio:                row.Bio,
+		FavoriteClub:       row.FavoriteClub,
+		PlayingStyle:       row.PlayingStyle,
 		AvatarURL:          textPtr(row.AvatarUrl),
 		Status:             row.PlayerStatus,
 		BirthDate:          formatDate(row.BirthDate),

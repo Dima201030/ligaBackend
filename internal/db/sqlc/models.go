@@ -953,6 +953,7 @@ type MatchSide struct {
 	Seed           pgtype.Int4
 	Label          pgtype.Text
 	IsBye          bool
+	Manual         bool
 }
 
 type NewsPost struct {
@@ -993,6 +994,8 @@ type Profile struct {
 	Gender             pgtype.Text
 	City               string
 	Bio                string
+	FavoriteClub       string
+	PlayingStyle       string
 	AvatarUrl          pgtype.Text
 	AvatarFileID       pgtype.UUID
 	PlayerStatus       string
