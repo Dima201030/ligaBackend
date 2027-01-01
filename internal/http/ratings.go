@@ -73,6 +73,9 @@ func (s *Server) handleListRankings(w http.ResponseWriter, r *http.Request) {
 		}
 		live := make([]rankingJSON, 0, len(players))
 		for i, p := range players {
+			if s.switchHidden(r, "player", uuidString(p.ID)) || s.switchHidden(r, "rating", uuidString(p.ID)) {
+				continue
+			}
 			live = append(live, rankingJSON{
 				Position:      int32(i + 1),
 				PlayerID:      uuidString(p.ID),
@@ -96,6 +99,9 @@ func (s *Server) handleListRankings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]rankingJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "player", uuidString(row.PlayerID)) || s.switchHidden(r, "rating", uuidString(row.PlayerID)) {
+			continue
+		}
 		item := rankingJSON{
 			Position:      row.Position,
 			PlayerID:      uuidString(row.PlayerID),
@@ -131,6 +137,9 @@ func (s *Server) handlePlayerRatingEvents(w http.ResponseWriter, r *http.Request
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить историю")
+		return
+	}
+	if s.rejectHidden(w, r, "player", uuidString(player.ID), "Игрок не найден") {
 		return
 	}
 	limit := int32(queryInt(r, "limit", 50, 1, 200))

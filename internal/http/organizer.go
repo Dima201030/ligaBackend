@@ -28,7 +28,11 @@ func (s *Server) handleListApplications(w http.ResponseWriter, r *http.Request) 
 	}
 	out := make([]applicationJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, applicationFromRow(row))
+		item := applicationFromRow(row)
+		if s.switchHidden(r, "application", item.ID) {
+			continue
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"applications": out})
 }

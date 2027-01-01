@@ -43,9 +43,12 @@ func validateCourtName(name string) string {
 	return ""
 }
 
-func (s *Server) writeClubCourts(w http.ResponseWriter, status int, rows []sqlc.ClubCourt) {
+func (s *Server) writeClubCourts(w http.ResponseWriter, r *http.Request, status int, rows []sqlc.ClubCourt) {
 	out := make([]clubCourtJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "court", uuidString(row.ID)) {
+			continue
+		}
 		out = append(out, clubCourtFromRow(row))
 	}
 	writeJSON(w, status, map[string]any{"courts": out})
@@ -67,12 +70,16 @@ func (s *Server) handleListPublicClubCourts(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить клуб")
 		return
 	}
+	if s.switchHidden(r, "club", uuidString(club.ID)) {
+		writeError(w, http.StatusNotFound, "not_found", "Клуб не найден")
+		return
+	}
 	rows, err := s.store.Queries.ListClubCourts(r.Context(), club.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить корты")
 		return
 	}
-	s.writeClubCourts(w, http.StatusOK, rows)
+	s.writeClubCourts(w, r, http.StatusOK, rows)
 }
 
 // GET /api/organizer/courts — courts of the current tenant club (owner).
@@ -85,7 +92,7 @@ func (s *Server) handleListOrganizerCourts(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить корты")
 		return
 	}
-	s.writeClubCourts(w, http.StatusOK, rows)
+	s.writeClubCourts(w, r, http.StatusOK, rows)
 }
 
 type courtWriteRequest struct {

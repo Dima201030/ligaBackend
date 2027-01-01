@@ -94,6 +94,10 @@ func (s *Server) handleGetPublicBracket(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить сетку")
 		return
 	}
+	if s.switchHidden(r, "tournament", uuidString(tour.ID)) {
+		writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+		return
+	}
 	user := auth.UserFromContext(r.Context())
 	isOrg := user != nil && s.requestIsOrganizer(r)
 	if tour.BracketStatus != sqlc.BracketStatusPublished && !isOrg {
@@ -124,6 +128,10 @@ func (s *Server) handleGetPublicTournamentMatches(w http.ResponseWriter, r *http
 	}
 	user := auth.UserFromContext(r.Context())
 	isOrg := user != nil && s.requestIsOrganizer(r)
+	if s.switchHidden(r, "tournament", uuidString(tour.ID)) {
+		writeError(w, http.StatusNotFound, "not_found", "Турнир не найден")
+		return
+	}
 	if tour.BracketStatus != sqlc.BracketStatusPublished && !isOrg {
 		writeJSON(w, http.StatusOK, map[string]any{"matches": []matchJSON{}})
 		return
@@ -526,7 +534,7 @@ func (s *Server) handleListOrganizerMatches(w http.ResponseWriter, r *http.Reque
 	for _, row := range rows {
 		out = append(out, matchFromOrganizerRow(row, byMatch[uuidString(row.ID)], players))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"matches": out})
+	writeJSON(w, http.StatusOK, map[string]any{"matches": s.filterMatches(r, out)})
 }
 
 func (s *Server) handleListOrganizerTournamentMatches(w http.ResponseWriter, r *http.Request) {
@@ -548,7 +556,7 @@ func (s *Server) handleListOrganizerTournamentMatches(w http.ResponseWriter, r *
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить матчи")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"matches": list})
+	writeJSON(w, http.StatusOK, map[string]any{"matches": s.filterMatches(r, list)})
 }
 
 func (s *Server) writeOrganizerMatchAccessError(w http.ResponseWriter, err error) bool {
@@ -1044,7 +1052,7 @@ func (s *Server) loadMatchesByIDs(r *http.Request, ids []pgtype.UUID) ([]matchJS
 		}
 		out = append(out, matchFromRow(m, byMatch[uuidString(id)], players))
 	}
-	return out, nil
+	return s.filterMatches(r, out), nil
 }
 
 func (s *Server) loadMatchesByIDsFiltered(r *http.Request, rows []sqlc.Match, ids []pgtype.UUID, includeByes bool) ([]matchJSON, error) {
@@ -1061,7 +1069,7 @@ func (s *Server) loadMatchesByIDsFiltered(r *http.Request, rows []sqlc.Match, id
 		}
 		out = append(out, matchFromRow(row, byMatch[uuidString(row.ID)], players))
 	}
-	return out, nil
+	return s.filterMatches(r, out), nil
 }
 
 func (s *Server) loadPlayerBriefs(r *http.Request, sides []sqlc.MatchSide) (map[string]playerBriefJSON, error) {

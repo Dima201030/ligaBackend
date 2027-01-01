@@ -122,7 +122,7 @@ func (s *Server) handleListPublicTournaments(w http.ResponseWriter, r *http.Requ
 	clubSlug, clubName := s.currentClubMeta(r)
 	out := make([]tournamentJSON, 0, len(rows))
 	for _, row := range rows {
-		if hidden[uuidString(row.ID)] {
+		if hidden[uuidString(row.ID)] || s.switchHidden(r, "tournament", uuidString(row.ID)) {
 			continue
 		}
 		if !matchPublicFilters(row, statusFilter, category, typeFilter, year, query) {
@@ -156,7 +156,7 @@ func (s *Server) writePlatformPublicTournaments(
 	hidden, _ := s.hiddenTournamentIDsAll(r.Context())
 	out := make([]tournamentJSON, 0, len(rows))
 	for _, row := range rows {
-		if hidden[uuidString(row.ID)] {
+		if hidden[uuidString(row.ID)] || s.switchHidden(r, "tournament", uuidString(row.ID)) {
 			continue
 		}
 		tour := platformRowToTournament(row)
@@ -360,6 +360,9 @@ func (s *Server) handleGetPublicTournament(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
 		return
 	}
+	if s.rejectHidden(w, r, "tournament", uuidString(tour.ID), "Турнир не найден") {
+		return
+	}
 	hidden, _ := s.isTournamentHidden(r.Context(), tour.ClubID, tour.ID)
 	if tour.Status == sqlc.TournamentStatusDraft || hidden {
 		user := auth.UserFromContext(r.Context())
@@ -376,7 +379,11 @@ func (s *Server) handleGetPublicTournament(w http.ResponseWriter, r *http.Reques
 	}
 	list := make([]registrationJSON, 0, len(regs))
 	for _, row := range regs {
-		list = append(list, registrationFromListRow(row))
+		item := registrationFromListRow(row)
+		if s.switchHidden(r, "registration", item.ID) {
+			continue
+		}
+		list = append(list, item)
 	}
 	clubSlug, clubName := s.currentClubMeta(r)
 	tj := s.withTournamentCreator(r.Context(), withClubMeta(tournamentFromRow(tour, regsText), clubSlug, clubName))
@@ -460,6 +467,9 @@ func (s *Server) handleListOrganizerTournaments(w http.ResponseWriter, r *http.R
 	hidden, _ := s.hiddenTournamentIDsAll(r.Context())
 	out := make([]tournamentJSON, 0, len(listedRows))
 	for _, item := range listedRows {
+		if s.switchHidden(r, "tournament", uuidString(item.tour.ID)) {
+			continue
+		}
 		regs, _ := s.latestRegulations(r, item.tour.ID)
 		tj := withClubMeta(tournamentFromRow(item.tour, regs), item.clubSlug, item.clubName)
 		tj.Hidden = hidden[uuidString(item.tour.ID)]
@@ -487,6 +497,9 @@ func (s *Server) handleGetOrganizerTournament(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить турнир")
 		return
 	}
+	if s.rejectHidden(w, r, "tournament", uuidString(tour.ID), "Турнир не найден") {
+		return
+	}
 	regsText, _ := s.latestRegulations(r, tour.ID)
 	regs, err := s.store.Queries.ListOrganizerRegistrationsByTournament(r.Context(), tour.ID)
 	if err != nil {
@@ -496,7 +509,11 @@ func (s *Server) handleGetOrganizerTournament(w http.ResponseWriter, r *http.Req
 	list := make([]registrationJSON, 0, len(regs))
 	var confirmed, pending, waitlist int32
 	for _, row := range regs {
-		list = append(list, registrationFromOrganizerListRow(row))
+		item := registrationFromOrganizerListRow(row)
+		if s.switchHidden(r, "registration", item.ID) {
+			continue
+		}
+		list = append(list, item)
 		switch row.Status {
 		case sqlc.RegistrationStatusConfirmed:
 			confirmed++

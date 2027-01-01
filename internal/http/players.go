@@ -67,7 +67,11 @@ func (s *Server) handleListPublicPlayers(w http.ResponseWriter, r *http.Request)
 	}
 	out := make([]playerJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, publicPlayerFromRow(row))
+		item := publicPlayerFromRow(row)
+		if s.switchHidden(r, "player", item.ID) {
+			continue
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"players": out})
 }
@@ -83,7 +87,11 @@ func (s *Server) handleGetPublicPlayer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить игрока")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"player": publicPlayerDetail(row)})
+	detail := publicPlayerDetail(row)
+	if s.rejectHidden(w, r, "player", detail.ID, "Игрок не найден") {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"player": detail})
 }
 
 func (s *Server) handlePublicPlayerMatches(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +103,9 @@ func (s *Server) handlePublicPlayerMatches(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить матчи")
+		return
+	}
+	if s.rejectHidden(w, r, "player", uuidString(player.ID), "Игрок не найден") {
 		return
 	}
 	ids, err := s.store.Queries.ListMatchIDsByPlayer(r.Context(), player.ID)
@@ -131,6 +142,9 @@ func (s *Server) handlePublicPlayerMatches(w http.ResponseWriter, r *http.Reques
 		if tour.BracketStatus != sqlc.BracketStatusPublished {
 			continue
 		}
+		if s.switchHidden(r, "tournament", uuidString(tour.ID)) || s.switchHidden(r, "match", match.ID) {
+			continue
+		}
 		match.TournamentSlug = tour.Slug
 		match.TournamentTitle = tour.Title
 		match.TournamentType = string(tour.Type)
@@ -158,7 +172,11 @@ func (s *Server) handleListOrganizerPlayers(w http.ResponseWriter, r *http.Reque
 	}
 	out := make([]playerJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, organizerPlayerFromAllRow(row))
+		item := organizerPlayerFromAllRow(row)
+		if s.switchHidden(r, "player", item.ID) {
+			continue
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"players": out})
 }

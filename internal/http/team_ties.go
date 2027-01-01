@@ -133,7 +133,7 @@ func (s *Server) handleListOrganizerTeamTies(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить встречи")
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, s.filterTeamTies(r, out))
 }
 
 func (s *Server) handleGenerateTeamTies(w http.ResponseWriter, r *http.Request) {
@@ -1438,7 +1438,7 @@ func (s *Server) handleListPublicTeamTies(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить встречи")
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, s.filterTeamTies(r, out))
 }
 
 // loadPublicTournament resolves a tournament by slug for the current club.
@@ -1452,7 +1452,7 @@ func (s *Server) loadPublicTournament(r *http.Request) (sqlc.Tournament, error) 
 		return sqlc.Tournament{}, err
 	}
 	hidden, _ := s.isTournamentHidden(r.Context(), tour.ClubID, tour.ID)
-	if tour.Status == sqlc.TournamentStatusDraft || hidden {
+	if tour.Status == sqlc.TournamentStatusDraft || hidden || s.switchHidden(r, "tournament", uuidString(tour.ID)) {
 		return sqlc.Tournament{}, pgx.ErrNoRows
 	}
 	return tour, nil

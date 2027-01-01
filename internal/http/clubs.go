@@ -45,6 +45,9 @@ func (s *Server) handleListClubs(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]clubJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "club", uuidString(row.ID)) {
+			continue
+		}
 		out = append(out, clubFromRow(row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"clubs": out})
@@ -63,6 +66,10 @@ func (s *Server) handleGetClub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить клуб")
+		return
+	}
+	if s.switchHidden(r, "club", uuidString(row.ID)) {
+		writeError(w, http.StatusNotFound, "not_found", "Клуб не найден")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"club": clubFromRow(row)})
@@ -127,6 +134,9 @@ func (s *Server) handleMyClubs(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "club", uuidString(row.ClubID)) {
+			continue
+		}
 		out = append(out, map[string]any{
 			"club_id":           uuidString(row.ClubID),
 			"slug":              row.ClubSlug,
@@ -155,6 +165,9 @@ func (s *Server) loadClubTournament(r *http.Request, id pgtype.UUID) (sqlc.Tourn
 	tour, err := s.store.Queries.GetTournamentByID(r.Context(), id)
 	if err != nil {
 		return tour, err
+	}
+	if s.switchHidden(r, "tournament", uuidString(tour.ID)) {
+		return tour, pgx.ErrNoRows
 	}
 	// Same header tenant: keep previous single-club behavior.
 	if s.sameClub(tour.ClubID, r) {

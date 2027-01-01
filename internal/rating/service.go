@@ -574,7 +574,7 @@ func Snapshot(ctx context.Context, store *db.Store, clubID pgtype.UUID, season i
 }
 
 func loadConfig(ctx context.Context, q *sqlc.Queries, clubID pgtype.UUID, season int32) (sqlc.RatingConfig, Coefficients, error) {
-	cfg, err := q.GetLatestRatingConfig(ctx, sqlc.GetLatestRatingConfigParams{
+	cfg, err := q.GetRatingConfigForSeasonOrEarlier(ctx, sqlc.GetRatingConfigForSeasonOrEarlierParams{
 		ClubID: clubID,
 		Season: season,
 	})

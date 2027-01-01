@@ -45,6 +45,9 @@ func (s *Server) listNewsImages(r *http.Request, postID pgtype.UUID) ([]newsImag
 		if fileID.Valid {
 			item.FileID = uuidString(fileID)
 		}
+		if s.switchHidden(r, "news_image", item.ID) {
+			continue
+		}
 		out = append(out, item)
 	}
 	return out, rows.Err()

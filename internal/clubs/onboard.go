@@ -167,7 +167,7 @@ func defaultPages(clubName string) []pageSeed {
 }
 
 func seedCoefficients(ctx context.Context, q *sqlc.Queries, season int32) ([]byte, error) {
-	cfg, err := q.GetLatestRatingConfig(ctx, sqlc.GetLatestRatingConfigParams{
+	cfg, err := q.GetRatingConfigForSeasonOrEarlier(ctx, sqlc.GetRatingConfigForSeasonOrEarlierParams{
 		ClubID: DefaultUUID(),
 		Season: season,
 	})
