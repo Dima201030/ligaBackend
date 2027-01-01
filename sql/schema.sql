@@ -771,3 +771,13 @@ CREATE TABLE club_courts (
 );
 
 CREATE INDEX club_courts_club_sort_idx ON club_courts (club_id, sort_order ASC, name ASC);
+
+CREATE TABLE admin_switches (
+    kind        TEXT NOT NULL,
+    item_key    TEXT NOT NULL,
+    enabled     BOOLEAN NOT NULL DEFAULT true,
+    label       TEXT NOT NULL DEFAULT '',
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_by  UUID REFERENCES users (id) ON DELETE SET NULL,
+    PRIMARY KEY (kind, item_key)
+);

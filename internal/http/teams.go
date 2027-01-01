@@ -100,6 +100,9 @@ func (s *Server) handleListOrganizerTeams(w http.ResponseWriter, r *http.Request
 	}
 	out := teamsListJSON{Teams: make([]teamJSON, 0, len(teams))}
 	for _, team := range teams {
+		if s.switchHidden(r, "team", uuidString(team.ID)) {
+			continue
+		}
 		out.Teams = append(out.Teams, teamFromRow(team, byTeam[uuidString(team.ID)]))
 	}
 	writeJSON(w, http.StatusOK, out)

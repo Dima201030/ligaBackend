@@ -118,6 +118,9 @@ func (s *Server) handleListPublicNews(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]newsJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "news", uuidString(row.ID)) {
+			continue
+		}
 		out = append(out, s.newsWithImages(r, row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"news": out})
@@ -134,7 +137,7 @@ func (s *Server) handleGetPublicNews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить новость")
 		return
 	}
-	if row.Status != sqlc.ContentStatusPublished {
+	if row.Status != sqlc.ContentStatusPublished || s.switchHidden(r, "news", uuidString(row.ID)) {
 		writeError(w, http.StatusNotFound, "not_found", "Новость не найдена")
 		return
 	}
@@ -157,6 +160,9 @@ func (s *Server) handleListOrganizerNews(w http.ResponseWriter, r *http.Request)
 	}
 	out := make([]newsJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "news", uuidString(row.ID)) {
+			continue
+		}
 		out = append(out, s.newsWithImages(r, row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"news": out})
@@ -264,6 +270,9 @@ func (s *Server) handleListPublicEvents(w http.ResponseWriter, r *http.Request) 
 	}
 	out := make([]eventJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "event", uuidString(row.ID)) {
+			continue
+		}
 		out = append(out, eventFromRow(row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": out})
@@ -280,7 +289,7 @@ func (s *Server) handleGetPublicEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить событие")
 		return
 	}
-	if row.Status != sqlc.ContentStatusPublished {
+	if row.Status != sqlc.ContentStatusPublished || s.switchHidden(r, "event", uuidString(row.ID)) {
 		writeError(w, http.StatusNotFound, "not_found", "Событие не найдено")
 		return
 	}
@@ -303,6 +312,9 @@ func (s *Server) handleListOrganizerEvents(w http.ResponseWriter, r *http.Reques
 	}
 	out := make([]eventJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "event", uuidString(row.ID)) {
+			continue
+		}
 		out = append(out, eventFromRow(row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": out})
@@ -388,6 +400,9 @@ func (s *Server) handleListPages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]pageJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "page", row.Slug) {
+			continue
+		}
 		out = append(out, pageFromRow(row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"pages": out})
@@ -402,6 +417,10 @@ func (s *Server) handleGetPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить страницу")
+		return
+	}
+	if s.switchHidden(r, "page", row.Slug) {
+		writeError(w, http.StatusNotFound, "not_found", "Страница не найдена")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"page": pageFromRow(row)})

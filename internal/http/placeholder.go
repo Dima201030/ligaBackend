@@ -200,6 +200,9 @@ func (s *Server) handleListPlaceholderPlayers(w http.ResponseWriter, r *http.Req
 	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "player", uuidString(row.ID)) {
+			continue
+		}
 		out = append(out, map[string]any{
 			"id":                  uuidString(row.ID),
 			"first_name":          row.FirstName,

@@ -44,6 +44,9 @@ func (s *Server) listTournamentImages(r *http.Request, clubID, tournamentID pgty
 		if fileID.Valid {
 			item.FileID = uuidString(fileID)
 		}
+		if s.switchHidden(r, "tournament_image", item.ID) {
+			continue
+		}
 		out = append(out, item)
 	}
 	return out, rows.Err()

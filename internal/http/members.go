@@ -158,7 +158,11 @@ func (s *Server) handleListClubMembers(w http.ResponseWriter, r *http.Request) {
 		if !includeLeft && row.Status == sqlc.ClubMemberStatusLeft {
 			continue
 		}
-		out = append(out, memberFromListRow(row))
+		item := memberFromListRow(row)
+		if s.switchHidden(r, "member", item.ID) {
+			continue
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"members": out})
 }

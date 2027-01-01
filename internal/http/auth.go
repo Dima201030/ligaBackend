@@ -332,8 +332,21 @@ func (s *Server) handleConfirmEmail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_token", "Ссылка подтверждения недействительна")
 		return
 	}
-	if vt.Kind != sqlc.VerificationKindEmail || vt.UsedAt.Valid || !vt.ExpiresAt.Valid || !vt.ExpiresAt.Time.After(time.Now().UTC()) {
+	if vt.Kind != sqlc.VerificationKindEmail || !vt.ExpiresAt.Valid || !vt.ExpiresAt.Time.After(time.Now().UTC()) {
 		writeError(w, http.StatusBadRequest, "invalid_token", "Ссылка подтверждения недействительна или устарела")
+		return
+	}
+	// Повторный переход по той же ссылке не должен показывать ошибку, если адрес уже подтверждён.
+	if vt.UsedAt.Valid {
+		user, userErr := s.store.Queries.GetUserByID(ctx, vt.UserID)
+		if userErr != nil || !user.EmailVerifiedAt.Valid {
+			writeError(w, http.StatusBadRequest, "invalid_token", "Ссылка подтверждения недействительна или устарела")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":    true,
+			"email": emailString(user.Email),
+		})
 		return
 	}
 

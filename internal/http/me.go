@@ -79,6 +79,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	out["capabilities"] = caps
 	out["can_edit_capabilities"] = s.actorIsCapabilityEditor(r)
+	out["disabled_tabs"] = s.disabledTabs(r)
 	if s.actorIsCapabilityEditor(r) && access == organizerAccessNone && capabilities.HasAny(caps) {
 		out["organizer_access"] = capabilities.AccessLabel(caps)
 	}
@@ -101,6 +102,9 @@ func (s *Server) handleMyRegistrations(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]meRegistrationJSON, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "tournament", uuidString(row.TournamentID)) || s.switchHidden(r, "registration", uuidString(row.ID)) {
+			continue
+		}
 		item := meRegistrationJSON{
 			ID:                 uuidString(row.ID),
 			TournamentID:       uuidString(row.TournamentID),

@@ -69,6 +69,7 @@ func NewWithOptions(opts Options) *Server {
 	s.router.Use(s.withClub)
 
 	s.router.Get("/api/health", s.handleHealth)
+	s.router.Get("/api/switches/state", s.handleSwitchState)
 	s.router.Get("/status", s.handleStatus)
 
 	s.router.Get("/api/clubs", s.handleListClubs)
@@ -103,6 +104,7 @@ func NewWithOptions(opts Options) *Server {
 	})
 
 	s.router.Get("/api/tournaments", s.handleListPublicTournaments)
+	s.router.Get("/api/tournaments/media", s.handlePublicTournamentMedia)
 	s.router.Get("/api/tournaments/{slug}", s.handleGetPublicTournament)
 	s.router.Get("/api/tournaments/{slug}/bracket", s.handleGetPublicBracket)
 	s.router.Get("/api/tournaments/{slug}/matches", s.handleGetPublicTournamentMatches)
@@ -131,12 +133,15 @@ func NewWithOptions(opts Options) *Server {
 		r.Use(s.requireAuth)
 
 		// Capability editor is not a toggle: only the bound owner account.
-		r.Get("/capabilities", s.handleCapabilityCatalog)
-		r.Get("/players/{id}/capabilities", s.handleGetPlayerCapabilities)
-		r.Put("/players/{id}/capabilities", s.handlePutPlayerCapabilities)
+		r.With(s.requireAdminTab).Get("/capabilities", s.handleCapabilityCatalog)
+		r.With(s.requireAdminTab).Get("/players/{id}/capabilities", s.handleGetPlayerCapabilities)
+		r.With(s.requireAdminTab).Put("/players/{id}/capabilities", s.handlePutPlayerCapabilities)
+		r.Get("/switches", s.handleGetAdminSwitches)
+		r.Put("/switches", s.handlePutAdminSwitch)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireOrganizer)
+			r.Use(s.requireAdminTab)
 
 			r.Get("/club", s.handleGetOrganizerClub)
 			r.With(s.requireCapability(capabilities.Tournaments)).Get("/tournaments", s.handleListOrganizerTournaments)

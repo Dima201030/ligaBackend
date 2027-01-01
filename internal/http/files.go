@@ -111,6 +111,10 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить файл")
 		return
 	}
+	if s.fileSwitchHidden(r, uuidString(row.ID)) {
+		writeError(w, http.StatusNotFound, "not_found", "Файл не найден")
+		return
+	}
 	if r.URL.Query().Get("meta") == "1" {
 		writeJSON(w, http.StatusOK, map[string]any{"file": fileFromRow(row)})
 		return

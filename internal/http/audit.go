@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strconv"
 
 	"github.com/Dima201030/ligaBackend/internal/auth"
 	"github.com/Dima201030/ligaBackend/internal/db/sqlc"
@@ -70,6 +71,9 @@ func (s *Server) handleListOrganizerAuditLogs(w http.ResponseWriter, r *http.Req
 
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
+		if s.switchHidden(r, "audit", strconv.FormatInt(row.ID, 10)) {
+			continue
+		}
 		item := map[string]any{
 			"id":         row.ID,
 			"action":     row.Action,

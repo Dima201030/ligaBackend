@@ -53,7 +53,7 @@ func (s *Server) handleListPublicTeams(w http.ResponseWriter, r *http.Request) {
 	}
 	out := teamsListJSON{Teams: make([]teamJSON, 0, len(teamsRows))}
 	for _, row := range teamsRows {
-		if row.Status != "active" {
+		if row.Status != "active" || s.switchHidden(r, "team", uuidString(row.ID)) {
 			continue
 		}
 		out.Teams = append(out.Teams, teamFromRow(row, byTeam[uuidString(row.ID)]))

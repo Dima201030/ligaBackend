@@ -62,6 +62,10 @@ func (s *Server) handleGetOrganizerClub(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal", "Не удалось загрузить клуб")
 		return
 	}
+	if s.switchHidden(r, "club", uuidString(row.ID)) {
+		writeError(w, http.StatusNotFound, "not_found", "Клуб не найден")
+		return
+	}
 	club := organizerClubFromRow(row)
 	if ok, capErr := s.actorHasCap(r, "secrets"); capErr == nil && ok {
 		club.Settings = json.RawMessage(row.Settings)

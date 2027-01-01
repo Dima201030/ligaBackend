@@ -20,10 +20,10 @@ const (
 	identityConflictLinked    = "linked"
 	identityConflictDismissed = "dismissed"
 
-	identityReasonFIOMismatch     = "fio_mismatch"
-	identityReasonPhoneHint       = "phone_hint"
-	identityReasonAmbiguousEmail  = "ambiguous_email"
-	identityReasonManual          = "manual"
+	identityReasonFIOMismatch    = "fio_mismatch"
+	identityReasonPhoneHint      = "phone_hint"
+	identityReasonAmbiguousEmail = "ambiguous_email"
+	identityReasonManual         = "manual"
 )
 
 type identityMergeConflictJSON struct {
@@ -182,7 +182,11 @@ func (s *Server) handleListIdentityMergeConflicts(w http.ResponseWriter, r *http
 	}
 	out := make([]identityMergeConflictJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, identityMergeConflictFromRow(row))
+		item := identityMergeConflictFromRow(row)
+		if s.switchHidden(r, "identity_conflict", item.ID) {
+			continue
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"conflicts": out})
 }
@@ -324,10 +328,10 @@ func (s *Server) handleResolveIdentityMergeConflict(w http.ResponseWriter, r *ht
 
 	if action == "dismiss" {
 		resolved, err := s.store.Queries.ResolveIdentityMergeConflict(ctx, sqlc.ResolveIdentityMergeConflictParams{
-			ID:             conflictID,
-			Status:         identityConflictDismissed,
-			ResolvedBy:     actorUUID(r),
-			ResolutionNote: strings.TrimSpace(req.Note),
+			ID:              conflictID,
+			Status:          identityConflictDismissed,
+			ResolvedBy:      actorUUID(r),
+			ResolutionNote:  strings.TrimSpace(req.Note),
 			CandidateUserID: pgtype.UUID{},
 		})
 		if err != nil {
